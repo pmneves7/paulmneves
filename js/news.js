@@ -5,7 +5,7 @@ const NEWS_ITEMS = [
   },
   {
     date: "September 2026",
-    content: `Consulted on a beautiful <a href="https://ed.ted.com/lessons/the-physics-of-magnets-rachel-yang">TED-Ed video on magnetism</a> made in partnership with Nobel Prize Outreach.`,
+    content: `Consulted on a <a href="https://ed.ted.com/lessons/the-physics-of-magnets-rachel-yang">TED-Ed video on magnetism</a> made in partnership with Nobel Prize Outreach.`,
   },
   {
     date: "June 2026",
