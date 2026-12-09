@@ -4,6 +4,10 @@ const NEWS_ITEMS = [
     content: `Thank you to the Swiss Neutron Science Society for honoring me with the <a href="https://www.neutronscience.ch/young_scientist_prize/winners">2026 Young Scientist Award</a> for my thesis work, partly undertaken at the Swiss Spallation Neutron Source! See the <a href="https://lnkd.in/p/eEPYZUdf">LinkedIn announcement</a>.`,
   },
   {
+    date: "September 2026",
+    content: `Consulted on a beautiful <a href="https://ed.ted.com/lessons/the-physics-of-magnets-rachel-yang">TED-Ed video on magnetism</a> made in partnership with Nobel Prize Outreach.`,
+  },
+  {
     date: "June 2026",
     content: `<a href="https://journals.aps.org/prx/abstract/10.1103/bjq3-py7l"><em>General Approach to Solving Spin Moiré Superstructures</em></a> published in <em>Phys. Rev. X</em>.`,
   },
