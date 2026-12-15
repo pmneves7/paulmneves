@@ -844,6 +844,23 @@
     return best && { uvw: best.uvw.slice(), angleDeg: best.angleDeg };
   }
 
+  // After fitting, retain the original assignments even if another index
+  // would now be closer. Report distances for the current geometry.
+  function updateAssignmentResiduals(params, config, imageSize, predicted, peaks, zones) {
+    const byHKL = new Map(predicted.map(p => [[p.h, p.k, p.l].join(), p]));
+    for (const peak of peaks) {
+      const p = byHKL.get([peak.matchedH, peak.matchedK, peak.matchedL].join());
+      peak.matchDist = p ? Math.hypot(peak.x - p.x, peak.y - p.y) : undefined;
+    }
+    const rotation = uMatrix(config.sampleOmega, config.sampleChi, config.samplePhi, config.sampleSigns);
+    for (const zone of zones) {
+      const measured = zone.uvw && measuredZoneAxis(zone, config, imageSize);
+      const direction = measured && normalize(directDirection(params, zone.uvw));
+      zone.angleDeg = measured
+        ? radToDeg(Math.acos(clamp(Math.abs(dot(measured, mat3Vec(rotation, direction))), 0, 1))) : null;
+    }
+  }
+
   function zoneCurve(zone, config, imageSize, samples = 720) {
     const normal = measuredZoneAxis(zone, config, imageSize);
     if (!normal) return [];
@@ -1007,6 +1024,7 @@
     const observations = [];
     const directions = new Set();
     for (const peak of observedPeaks || []) {
+      if (peak.active === false) continue;
       const hkl = [peak.matchedH, peak.matchedK, peak.matchedL];
       if (![peak.x, peak.y, ...hkl].every(Number.isFinite) || !hkl.every(Number.isInteger) || hkl.every(v => v === 0) ||
         (isAllowed && !isAllowed(...hkl))) { result.excluded++; continue; }
@@ -1025,6 +1043,7 @@
     const activeZones = [];
     const zoneKeys = new Set();
     for (const zone of opts.zones || []) {
+      if (zone.active === false) continue;
       if (!Array.isArray(zone.uvw) || zone.uvw.length !== 3 || !zone.uvw.every(Number.isInteger) ||
           zone.uvw.every(v => v === 0) || !measuredZoneAxis(zone, cfg0, imageSize)) { result.excluded++; continue; }
       const axis = normalize(directDirection(params, zone.uvw));
@@ -1314,7 +1333,100 @@
     };
   }
 
+  // Find maxima before thresholding, so a varying background or a bridge of
+  // pixels above threshold need not turn two separate spots into one blob.
+  function detectLocalPeaks(values, width, height, radius, significance) {
+    const sigma = Math.max(0.75, radius / 4);
+    const smooth = global.LaueFormats.gaussianBlur(values, width, height, sigma);
+    const peaks = [];
+    const outer = 2 * radius;
+    const r2 = radius * radius;
+    // RMS gain for a normalized 2D Gaussian applied to independent noise.
+    const noiseGain = 1 / (2 * Math.sqrt(Math.PI) * sigma);
+
+    function backgroundRing(i, x, y, ceiling) {
+      let count = 0, sum = 0, sumSq = 0, smoothSum = 0, smoothSq = 0, max = -Infinity;
+      for (let dy = Math.max(-outer, -y); dy <= Math.min(outer, height - 1 - y); dy++) {
+        for (let dx = Math.max(-outer, -x); dx <= Math.min(outer, width - 1 - x); dx++) {
+          const d2 = dx * dx + dy * dy;
+          const j = i + dy * width + dx;
+          const v = smooth[j];
+          if (d2 < r2 || d2 > 4 * r2 || !Number.isFinite(v) || v > ceiling) continue;
+          sum += values[j];
+          sumSq += values[j] ** 2;
+          smoothSum += v;
+          smoothSq += v * v;
+          max = Math.max(max, v);
+          count++;
+        }
+      }
+      if (count < 8) return null;
+      const background = sum / count, smoothMean = smoothSum / count;
+      const variance = Math.max(0, sumSq / count - background ** 2);
+      // Smoothed scatter also accounts for correlated backgrounds and beam-stop edges.
+      const noise = Math.sqrt(Math.max(variance * noiseGain ** 2, smoothSq / count - smoothMean ** 2));
+      return { background, smoothMean, noise, max };
+    }
+
+    // A clipped aperture would bias the centroid towards the detector interior.
+    for (let y = radius; y < height - radius; y++) {
+      for (let x = radius; x < width - radius; x++) {
+        const i = y * width + x, value = smooth[i];
+        // Resolve ties in raster order, including flat tops.
+        if (!Number.isFinite(value) ||
+            smooth[i-width-1] >= value || smooth[i-width] >= value || smooth[i-width+1] >= value ||
+            smooth[i-1] >= value || smooth[i+1] > value ||
+            smooth[i+width-1] > value || smooth[i+width] > value || smooth[i+width+1] > value) continue;
+
+        // Exclude a bright neighboring spot from the background estimate.
+        let ring = backgroundRing(i, x, y, Infinity);
+        if (!ring) continue;
+        const ceiling = ring.smoothMean + 3 * ring.noise;
+        if (ring.max > ceiling) ring = backgroundRing(i, x, y, ceiling) || ring;
+        const { background, noise } = ring;
+        const contrast = value - background;
+        if (!(contrast > 0)) continue;
+        // Finite floor for noiseless images and uniform detector regions.
+        const score = contrast / Math.max(noise, Math.abs(value) * 1e-6, 1e-30);
+        if (score < significance) continue;
+
+        // Centroid the core in a bounded aperture to avoid pulling the
+        // center towards nearby peaks or the background gradient.
+        let weight = 0, sx = 0, sy = 0, signal = 0, area = 0;
+        let maxX = x, maxY = y, intensity = -Infinity;
+        const cutoff = background + 0.35 * contrast;
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            const j = i + dy * width + dx;
+            const w = smooth[j] - cutoff;
+            if (dx * dx + dy * dy > r2 || !(w > 0)) continue;
+            weight += w;
+            sx += dx * w;
+            sy += dy * w;
+            signal += Math.max(0, values[j] - background);
+            area++;
+            if (values[j] > intensity) {
+              intensity = values[j];
+              maxX = x + dx;
+              maxY = y + dy;
+            }
+          }
+        }
+        // An isolated hot pixel also produces a smooth-looking maximum.
+        if (area < 3 || intensity - background > signal / 2) continue;
+        peaks.push({ x: x + sx / weight, y: y + sy / weight, maxX, maxY, intensity,
+          integratedIntensity: signal, areaPixels: area, background, significance: score });
+      }
+    }
+    return separatePeaks(peaks.sort((a, b) => b.significance - a.significance), radius);
+  }
+
   function autoDetectPeaks(intensities, width, height, threshold, minRadius, options) {
+    if (options?.mode === "adaptive") {
+      const radius = Math.round(minRadius);
+      if (!(radius >= 1 && 2 * radius < Math.min(width, height))) return [];
+      return detectLocalPeaks(intensities, width, height, radius, options.significance ?? 5);
+    }
     const opts = {
       minPixels: Math.max(4, Math.round(Math.PI * Math.max(1, minRadius) ** 2 * 0.35)),
       minSigmaPx: Math.max(0.6, minRadius * 0.25),
@@ -1340,7 +1452,7 @@
     for (let y0 = 0; y0 < height; y0 += 1) {
       for (let x0 = 0; x0 < width; x0 += 1) {
         const start = idx(x0, y0);
-        if (visited[start] || intensities[start] < threshold) continue;
+        if (visited[start] || !Number.isFinite(intensities[start]) || intensities[start] < threshold) continue;
 
         const stack = [[x0, y0]];
         visited[start] = 1;
@@ -1372,7 +1484,7 @@
             if (visited[ni]) continue;
 
             visited[ni] = 1;
-            if (intensities[ni] >= threshold) {
+            if (Number.isFinite(intensities[ni]) && intensities[ni] >= threshold) {
               stack.push([nx, ny]);
             }
           }
@@ -1467,26 +1579,26 @@
 
     peaks.sort((a, b) => b.integratedIntensity - a.integratedIntensity);
 
-    const minSep = Math.max(2, minRadius * 1.5);
-    const minSepSq = minSep * minSep;
-    const filtered = [];
+    return separatePeaks(peaks, minRadius);
+  }
 
-    for (const peak of peaks) {
-      let tooClose = false;
-      for (const kept of filtered) {
-        const dx = peak.x - kept.x;
-        const dy = peak.y - kept.y;
-        if (dx * dx + dy * dy < minSepSq) {
-          tooClose = true;
-          break;
+  function separatePeaks(peaks, minRadius) {
+    const minSep = Math.max(2, minRadius * 1.5);
+    const grid = new Map();
+    const filtered = [];
+    nextPeak: for (const peak of peaks) {
+      const x = Math.floor(peak.x / minSep), y = Math.floor(peak.y / minSep);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        for (const kept of grid.get(`${x+dx},${y+dy}`) || []) {
+          if ((peak.x - kept.x) ** 2 + (peak.y - kept.y) ** 2 < minSep ** 2) continue nextPeak;
         }
       }
-      if (!tooClose) {
-        peak.id = filtered.length;
-        filtered.push(peak);
-      }
+      const key = `${x},${y}`;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(peak);
+      peak.id = filtered.length;
+      filtered.push(peak);
     }
-
     return filtered;
   }
 
@@ -1524,12 +1636,23 @@
       if (!grid.has(key)) grid.set(key, []);
       grid.get(key).push(i);
     });
+    // Solve active assignments first. Inactive observations may display
+    // unused indices but must never alter a fit, even via an augmenting path.
+    const used = new Set();
+    assignSpots(matched.filter(p => p.active !== false), spots, grid, maxDistPx, used);
+    assignSpots(matched.filter(p => p.active === false), spots, grid, maxDistPx, used);
+    return matched;
+  }
+
+  function assignSpots(matched, spots, grid, maxDistPx, used) {
+    if (!matched.length) return;
     const candidates = matched.map(obs => {
       if (![obs.x, obs.y].every(Number.isFinite)) return [];
       const x = Math.floor(obs.x / maxDistPx), y = Math.floor(obs.y / maxDistPx);
       const edges = [];
       for (let dx=-1; dx<=1; dx++) for (let dy=-1; dy<=1; dy++) {
         for (const i of grid.get(`${x+dx},${y+dy}`) || []) {
+          if (used.has(i)) continue;
           const cost = (obs.x-spots[i].x)**2 + (obs.y-spots[i].y)**2;
           if (cost <= maxDistPx**2) edges.push({ spot: i, cost });
         }
@@ -1577,11 +1700,11 @@
     matched.forEach((obs, i) => {
       const e = graph[i+1].find(e => e.assignment != null && e.capacity === 0);
       if (!e) return;
+      used.add(e.assignment);
       const peak = spots[e.assignment];
       obs.matchedH = peak.h; obs.matchedK = peak.k; obs.matchedL = peak.l;
       obs.matchDist = Math.hypot(obs.x-peak.x, obs.y-peak.y);
     });
-    return matched;
   }
 
   global.LaueMath = {
@@ -1617,6 +1740,7 @@
     measuredZoneAxis,
     directDirection,
     indexZone,
+    updateAssignmentResiduals,
     zoneCurve,
     zoneEndpointResiduals,
     identifyOrientations,

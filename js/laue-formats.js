@@ -849,6 +849,37 @@
     return imageData;
   }
 
+  function colorbarTicks(min, max, height) {
+    // Share one exponent across the axis, including the display limits.
+    const order = Math.floor(Math.log10(Math.max(Math.abs(min), Math.abs(max))));
+    const exponent = order >= 4 || order <= -3 ? order : 0;
+    const scale = 10 ** exponent;
+    const lo = min / scale, hi = max / scale;
+    const span = hi - lo;
+    if (!(span > 0) || !Number.isFinite(span)) return { exponent: 0, ticks: [] };
+
+    // Pick a familiar 1, 2 or 5 × 10^n spacing and mark the halfway points.
+    const target = span / Math.min(6, Math.max(2, Math.round(height / 75)));
+    const unit = 10 ** Math.floor(Math.log10(target));
+    const ratio = target / unit;
+    const step = unit * (ratio < 1.5 ? 1 : ratio < 3.5 ? 2 : ratio < 7.5 ? 5 : 10);
+    const precision = Math.max(4, order - exponent - Math.floor(Math.log10(step)) + 2);
+    const label = value => String(Number(value.toPrecision(precision))).replace("-", "−");
+    const ticks = [{ fraction: 0, label: label(lo) }];
+    const halfStep = step / 2;
+    const start = Math.ceil(lo / halfStep);
+    for (let i = 0; i <= Math.ceil(span / halfStep); i += 1) {
+      const value = (start + i) * halfStep;
+      const fraction = (value - lo) / span;
+      const major = (start + i) % 2 === 0;
+      // Keep both limit labels readable when they fall near a round tick.
+      if (Math.min(fraction, 1 - fraction) * height < (major ? 24 : 8)) continue;
+      ticks.push({ fraction, label: major ? label(value) : "" });
+    }
+    ticks.push({ fraction: 1, label: label(hi) });
+    return { exponent, ticks };
+  }
+
   function renderColorbar(canvas, display, dataMax) {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -861,7 +892,9 @@
     } = display || {};
     const maxI = vmax ?? dataMax ?? 1;
     const minI = vmin;
-    const lutInfo = buildDisplayLut({ ...display, invertIntensity: false }, colormap);
+    // The axis shows effective intensities, after any count inversion and
+    // before the transfer curve and colorscale reversal used by the image.
+    const lutInfo = buildDisplayLut(display, colormap);
     const imageData = new ImageData(w, h);
 
     for (let row = 0; row < h; row += 1) {
@@ -872,9 +905,6 @@
     }
     ctx.putImageData(imageData, 0, 0);
 
-    ctx.strokeStyle = "#888";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
     return { minI, maxI };
   }
 
@@ -1050,6 +1080,7 @@
     readHs2,
     readNxs,
     renderToImageData,
+    colorbarTicks,
     renderColorbar,
     applyDisplayTransform,
     transformDisplayPoint,

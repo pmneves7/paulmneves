@@ -229,7 +229,7 @@ function uiFixture() {
   vm.createContext(s);
   vm.runInContext(text.slice(text.indexOf('  const INTENSITY_DEFAULTS'), text.indexOf('  const canvas')), s);
   for(const name of ['readCrystal','setCrystalMeta','clearCrystalPresetMeta','num','readIntensitySettings','writeIntensitySettings',
-    'updateExpectedIntensities','saveConfigToObject','loadConfigFromObject','applyCifData','redrawOverlays','allowedPredicateForCrystal'])vm.runInContext(source(name),s);
+    'updateExpectedIntensities','isActive','saveConfigToObject','loadConfigFromObject','applyCifData','redrawOverlays','allowedPredicateForCrystal'])vm.runInContext(source(name),s);
   return {s,el};
 }
 
@@ -369,14 +369,18 @@ test('spectrum and opacity settings persist while legacy radius configs migrate 
   assert.equal(restored.s.readIntensitySettings().minimumPeakRadius,undefined);
 });
 
-test('zone endpoints and UVW indices survive config save/load while malformed and legacy data clear safely',()=>{
+test('config preserves disabled observations, endpoints, indices and residuals and accepts legacy rows',()=>{
   const {s}=uiFixture();
   const zone={p1:{x:120,y:85},p2:{x:460,y:200},uvw:[1,0,-1]};
-  s.state.zones=[zone];
+  s.state.zones=[{...zone,active:false,angleDeg:1.2}];
+  s.state.observedPeaks=[{x:123,y:7,matchedH:0,matchedK:1,matchedL:2,matchDist:0.3,manual:true,active:false}];
   const saved=JSON.parse(JSON.stringify(s.saveConfigToObject()));
   const restored=uiFixture();restored.s.loadConfigFromObject(saved);
-  assert.equal(JSON.stringify(restored.s.state.zones),JSON.stringify([zone]));
-  restored.s.loadConfigFromObject({crystal:cell,zones:[zone,{p1:{x:NaN,y:1},p2:{x:2,y:3}}]});
+  assert.deepEqual(JSON.parse(JSON.stringify(restored.s.state.zones)),s.state.zones);
+  assert.deepEqual(JSON.parse(JSON.stringify(restored.s.state.observedPeaks)),[{...s.state.observedPeaks[0],id:0}]);
+  restored.s.loadConfigFromObject({crystal:cell,observedPeaks:[{x:1,y:2}],zones:[zone,{p1:{x:NaN,y:1},p2:{x:2,y:3}}]});
   assert.equal(restored.s.state.zones.length,1);
+  assert.ok(restored.s.isActive(restored.s.state.zones[0]));
+  assert.ok(restored.s.isActive(restored.s.state.observedPeaks[0]));
   restored.s.loadConfigFromObject({crystal:cell});assert.equal(restored.s.state.zones.length,0);
 });

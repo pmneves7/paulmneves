@@ -209,10 +209,9 @@ function uiFixture(refiner) {
   for(const id of ['omega','chi','phi','robust'])el('laue-refine-'+id).checked=true;
   el('laue-refine-outlier-scale').value='2';
   const s={document:{getElementById:el},REFINE_PARAM_KEYS:['sampleOmega','sampleChi','samplePhi','detDistance','detOffsetX','detOffsetY','detOmega','detChi'],
-    state:{displayData:{width:1024,height:1024},rawData:null,transform:{rotate90:0},observedPeaks:observations(base,3)},
+    state:{displayData:{width:1024,height:1024},rawData:null,transform:{rotate90:0},observedPeaks:observations(base,3),zones:[]},
     inst:{...base},refineResult:el('laue-refine-result'),writes:[],updates:[],saves:0,
-    readCrystal:()=>cell,matchPeaks(){},matchPeaksStatusMessage:()=> 'Matched 3 / 3.',
-    countMatchedPeaks:peaks=>peaks.filter(p=>p.matchedH!=null).length,
+    readCrystal:()=>cell,matchPeaks(){},matchZones(){},renderObservations(){},redrawOverlays(){},
     countRefinementParameters:flags=>Object.values(flags).filter(Boolean).length,
     minMatchedPeaksForRefinement:()=>2,buildConfig:cfg=>cfg,allowedPredicateForCrystal:()=>null,
     nextPaint:async()=>{},setRefinementUndoAvailable:enabled=>{el('laue-refine-undo-btn').disabled=!enabled;}
@@ -221,7 +220,9 @@ function uiFixture(refiner) {
   s.writeInstrumentToForm=cfg=>{s.writes.push(cfg);s.inst={...cfg};};
   s.updatePredictions=options=>s.updates.push(options);s.persistConfig=()=>{s.saves++;};
   s.LaueMath={refineOrientation:(...args)=>refiner(s,...args)};
-  vm.createContext(s);vm.runInContext(source,s);return {s,el};
+  vm.createContext(s);
+  vm.runInContext(text.slice(text.indexOf('  function isActive('),text.indexOf('  function renderObservations(')),s);
+  vm.runInContext(source,s);return {s,el};
 }
 const successfulFit=()=>({config:{...base,sampleOmega:14},improved:true,rms:.1,initialRms:2,used:3,inliers:3,outliers:0,inlierRms:.1,message:'Fit converged.'});
 test('refinement UI applies a successful fit once, records undo and keeps fitted index assignments',async()=>{
@@ -253,4 +254,35 @@ test('editing an observed zone during an asynchronous fit cancels the stale resu
   const {s}=uiFixture(async ctx=>{ctx.state.zones[0].p1.x+=1;return successfulFit();});
   s.state.zones=[{p1:{x:30,y:70},p2:{x:700,y:400},uvw:[0,1,0]}];s.matchZones=()=>{};
   await s.runRefinement();assert.equal(s.writes.length,0);assert.match(s.refineResult.textContent,/Current edits were kept/);
+});
+
+test('refinement UI only counts and passes checked, indexed observations, including legacy rows',async()=>{
+  let received;
+  const {s}=uiFixture(async(ctx,crystal,config,size,peaks,flags,allowed,iterations,options)=>{
+    received={peaks,zones:options.zones};
+    return {improved:false};
+  });
+  const zone={p1:{x:30,y:70},p2:{x:700,y:400},uvw:[0,1,0],active:false};
+  s.state.observedPeaks[0].active=false;
+  delete s.state.observedPeaks[1].matchedH;
+  s.state.zones=[zone,{...zone,active:true,uvw:null}];
+  await s.runRefinement();
+  assert.equal(received,undefined);
+  assert.match(s.refineResult.textContent,/Need at least 2/);
+  zone.active=true;
+  await s.runRefinement();
+  assert.equal(received.peaks.length,1);
+  assert.equal(received.peaks[0].id,2);
+  assert.equal(received.zones.length,1);
+  assert.equal(received.zones[0].uvw.join(','),'0,1,0');
+});
+
+test('changing inclusion of either a peak or zone cancels an in-progress fit',async()=>{
+  for(const key of ['observedPeaks','zones']){
+    const {s}=uiFixture(async ctx=>{ctx.state[key][0].active=false;return successfulFit();});
+    s.state.zones=[{p1:{x:30,y:70},p2:{x:700,y:400},uvw:[0,1,0]}];
+    await s.runRefinement();
+    assert.equal(s.writes.length,0);
+    assert.match(s.refineResult.textContent,/Current edits were kept/);
+  }
 });

@@ -140,6 +140,17 @@ test('monoclinic zones constrain detector distance and beam offsets without chan
   assert.equal(result.config.sampleOmega,base.sampleOmega);
 });
 
+test('inactive peaks and zones contribute neither constraints nor invalid-assignment counts',async()=>{
+  const zones=knownZones().map((zone,i)=>({...zone,active:i===0}));
+  const peak=M.computePredictedPeaks(cell,{...base},size).find(p=>p.onImage);
+  const obs=[{x:peak.x,y:peak.y,matchedH:peak.h,matchedK:peak.k,matchedL:peak.l,active:false}];
+  const result=await M.refineOrientation(cell,base,size,obs,sample,null,10,{zones});
+  assert.equal(result.status,'insufficient_matches');
+  assert.equal(result.used,0);
+  assert.equal(result.usedZones,1);
+  assert.equal(result.excluded,0);
+});
+
 test('one zone or repeated zones cannot falsely claim a fully constrained three-angle fit',async()=>{
   const zone=knownZones()[0];
   const one=await M.refineOrientation(cell,base,size,[],sample,null,10,{zones:[zone]});
@@ -170,7 +181,7 @@ function interactionFixture() {
     clientToImage:e=>({x:e.x,y:e.y}),screenPxToCanvas:x=>x,
     beamCenterPosition:()=>({x:size.width/2+base.detOffsetX,y:size.height/2+base.detOffsetY}),
     findNearestPredictedPeak:()=>null,findObservedPeakIndex:()=>-1,
-    redraw(){s.redraws++;},redrawOverlays(){s.redraws++;},persistConfig(){s.saves++;},
+    redraw(){s.redraws++;},redrawOverlays(){s.redraws++;},renderObservations(){},persistConfig(){s.saves++;},
     rematchObservedPeaksIfAny(){},setStatus:message=>{s.status=message;},
     onBeamCenterChanged(){s.beamUpdates++;},setBeamCenterPosition(){s.beamUpdates++;}};
   vm.createContext(s);
@@ -212,4 +223,15 @@ test('beam handles respond only to the dedicated Beam center mode, including whe
   s.onCanvasMouseMove({x:beam.x+8,y:beam.y+4});assert.ok(s.beamUpdates>0);s.endDrag();
   s.onCanvasMouseDown({button:0,x:beam.x+30,y:beam.y});assert.equal(s.state.drag.type,'beam-radius');
   s.onCanvasMouseMove({x:beam.x+40,y:beam.y});assert.equal(s.state.instrument.beamRadius,40);
+});
+
+test('fixed assignments update both spot and zone residuals after a fit', () => {
+  const [zone] = knownZones();
+  zone.angleDeg = 4;
+  const peaks = [{ x: 10, y: 10, matchedH: 1, matchedK: 0, matchedL: 1, matchDist: 0 }];
+  const predictions = [{ x: 13, y: 14, h: 1, k: 0, l: 1 }, { x: 10, y: 10, h: 0, k: 1, l: 1 }];
+  M.updateAssignmentResiduals(cell, base, size, predictions, peaks, [zone]);
+  assert.equal(peaks[0].matchedH, 1);
+  assert.equal(peaks[0].matchDist, 5);
+  close(zone.angleDeg, 0, 1e-5);
 });

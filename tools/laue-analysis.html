@@ -10,7 +10,7 @@
   <title>Laue analysis | Paul M. Neves</title>
   <link rel="canonical" href="https://paulmneves.com/tools/laue-analysis.html" />
   <link rel="icon" type="image/png" href="../media/favicon.png" />
-  <link rel="stylesheet" href="../css/site.css?v=20261111-3" />
+  <link rel="stylesheet" href="../css/site.css?v=20261215-1" />
 </head>
 <body class="laue-page">
   <header>
@@ -45,6 +45,14 @@
 
     <div class="laue-layout">
       <div class="laue-tools-scroll tool-panel tool-panel-wide">
+        <div class="tool-section">
+          <div class="laue-action-row">
+            <button type="button" class="button primary" id="laue-save-project-btn">Save project</button>
+            <button type="button" class="button secondary" id="laue-load-project-btn">Load project…</button>
+            <input type="file" id="laue-project-file" accept=".laue" hidden />
+          </div>
+          <p class="tool-note" id="laue-project-status" role="status">A .laue file includes the detector image, settings, peaks and zones.</p>
+        </div>
         <section class="tool-section">
           <details class="tool-collapsible" id="laue-crystal-section" open>
             <summary class="tool-collapsible-summary">1. Crystal parameters</summary>
@@ -459,13 +467,24 @@
             <summary class="tool-collapsible-summary">6. Peak detection &amp; matching</summary>
             <div class="tool-collapsible-body">
           <div id="laue-peak-param-fields">
-          <div class="tool-grid">
+          <div class="tool-grid" id="laue-detection-fields">
             <div class="tool-field">
+              <label for="laue-detection-mode">Detection method</label>
+              <select id="laue-detection-mode">
+                <option value="adaptive">Local background</option>
+                <option value="absolute">Fixed threshold</option>
+              </select>
+            </div>
+            <div class="tool-field" id="laue-significance-field">
+              <label for="laue-peak-significance">Min. signal-to-noise ratio</label>
+              <input type="number" id="laue-peak-significance" step="any" min="1" value="5" />
+            </div>
+            <div class="tool-field" id="laue-threshold-field" hidden>
               <label for="laue-peak-threshold">Threshold intensity</label>
               <input type="number" id="laue-peak-threshold" step="any" value="100" />
             </div>
             <div class="tool-field">
-              <label for="laue-peak-min-radius">Min peak radius (px)</label>
+              <label id="laue-peak-radius-label" for="laue-peak-min-radius">Spot radius (px)</label>
               <input type="number" id="laue-peak-min-radius" step="1" min="1" value="5" />
             </div>
             <div class="tool-field">
@@ -473,11 +492,40 @@
               <input type="number" id="laue-match-radius" step="1" min="1" value="10" />
             </div>
           </div>
+          <p class="tool-note" id="laue-detection-hint">
+            <span id="laue-local-hint">Lower the signal-to-noise cutoff for weaker spots. Centers must be at least one spot radius from the image edge.</span>
+            <span id="laue-fixed-hint" hidden>Find connected groups of pixels above one intensity threshold across the image.</span>
+            Repeating detection keeps manually added or moved peaks.
+          </p>
           <div class="laue-action-row">
             <button type="button" class="button secondary" id="laue-auto-detect-btn">Auto-detect peaks</button>
-            <button type="button" class="button secondary" id="laue-clear-unindexed-peaks-btn">Remove un-indexed peaks</button>
+            <button type="button" class="button secondary" id="laue-clear-unindexed-peaks-btn">Remove unindexed peaks</button>
             <button type="button" class="button secondary" id="laue-clear-peaks-btn">Remove all peaks</button>
           </div>
+
+            <details id="laue-observations" class="tool-collapsible">
+              <summary class="tool-collapsible-summary">
+                Peaks and zones <span id="laue-observation-count">0 active</span>
+              </summary>
+              <div class="tool-collapsible-body">
+                <p class="tool-note">Hover over a row to locate it on the image. Refinement uses only checked, indexed items. Unchecked items have dashed outlines.</p>
+                <div class="tool-table-wrap">
+                  <table class="tool-table" aria-label="Peaks and zones for refinement">
+                    <thead>
+                      <tr>
+                        <th scope="col">Active</th>
+                        <th scope="col">Item</th>
+                        <th scope="col">Indices</th>
+                        <th scope="col">Residual</th>
+                        <th scope="col">(x, y) in px</th>
+                      </tr>
+                    </thead>
+                    <tbody id="laue-observations-tbody"></tbody>
+                  </table>
+                </div>
+                <p class="tool-note" id="laue-observations-empty">Detect peaks or add peaks and zones on the image.</p>
+              </div>
+            </details>
 
             <h3 class="laue-subheading">Detected peak overlay</h3>
             <div class="tool-grid laue-overlay-grid">
@@ -508,7 +556,7 @@
         </section>
 
         <section class="tool-section" id="laue-identification-section">
-          <details class="tool-collapsible">
+          <details class="tool-collapsible" id="laue-identification-collapsible">
             <summary class="tool-collapsible-summary">7. Orientation identification</summary>
             <div class="tool-collapsible-body">
               <p class="tool-note">Find candidate orientations from the measured peaks and zones using the current detector geometry.</p>
@@ -532,7 +580,7 @@
           <details class="tool-collapsible" id="laue-refinement-collapsible">
             <summary class="tool-collapsible-summary">8. Orientation refinement</summary>
             <div class="tool-collapsible-body">
-          <p class="tool-note">Local fit from the current orientation using matched peaks and zones. Check their indices first; assignments stay fixed during the fit.</p>
+          <p class="tool-note">Local fit from the current orientation using the active, indexed peaks and zones in section 6. Check their indices there before fitting. Assignments stay fixed during the fit.</p>
           <div class="laue-check-row">
             <label><input type="checkbox" id="laue-refine-omega" checked /> Sample Ω</label>
             <label><input type="checkbox" id="laue-refine-chi" checked /> Sample χ</label>
@@ -690,10 +738,10 @@
             </div>
             <div class="laue-zoom-rect" id="laue-zoom-rect" hidden></div>
           </div>
-          <div class="laue-colorbar-column">
-            <span class="laue-colorbar-label" id="laue-colorbar-max"></span>
-            <canvas id="laue-colorbar" class="laue-colorbar" width="28" height="220" aria-label="Intensity colorbar"></canvas>
-            <span class="laue-colorbar-label" id="laue-colorbar-min"></span>
+          <div class="laue-colorbar-column" role="img" aria-label="Intensity colorbar" hidden>
+            <canvas id="laue-colorbar" class="laue-colorbar" width="18" height="220"></canvas>
+            <div class="laue-colorbar-ticks" id="laue-colorbar-ticks"></div>
+            <span class="laue-colorbar-title" id="laue-colorbar-title"></span>
           </div>
         </div>
         </div>
@@ -721,8 +769,9 @@
   <script src="../js/laue-xray-data.js?v=20261111"></script>
   <script src="../js/laue-xray-corrections.js?v=20261111"></script>
   <script src="../js/laue-intensity.js?v=20261111-2"></script>
-  <script src="../js/laue-math.js?v=20261111"></script>
-  <script src="../js/laue-formats.js?v=20261008-2"></script>
-  <script src="../js/laue-analysis.js?v=20261111-5"></script>
+  <script src="../js/laue-project.js?v=20261215"></script>
+  <script src="../js/laue-math.js?v=20261215-1"></script>
+  <script src="../js/laue-formats.js?v=20261215-1"></script>
+  <script src="../js/laue-analysis.js?v=20261215-1"></script>
 </body>
 </html>

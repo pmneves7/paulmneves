@@ -41,17 +41,22 @@
   const zoomRectEl = document.getElementById("laue-zoom-rect");
   const viewerFrame = document.getElementById("laue-viewer-frame");
   const viewerPlaceholder = document.getElementById("laue-viewer-placeholder");
-  const colorbarMaxEl = document.getElementById("laue-colorbar-max");
-  const colorbarMinEl = document.getElementById("laue-colorbar-min");
+  const colorbarTicks = document.getElementById("laue-colorbar-ticks");
+  const colorbarTitle = document.getElementById("laue-colorbar-title");
   const colorbarColumn = document.querySelector(".laue-colorbar-column");
   const clearImageBtn = document.getElementById("laue-clear-image-btn");
   const statusEl = document.getElementById("laue-status");
   const loadError = document.getElementById("laue-load-error");
   const peaksTbody = document.getElementById("laue-peaks-tbody");
+  const observationList = document.getElementById("laue-observations");
+  const observationRows = document.getElementById("laue-observations-tbody");
+  const observationCount = document.getElementById("laue-observation-count");
   const identifyStatus = document.getElementById("laue-identify-status");
   const identifyList = document.getElementById("laue-identify-candidates");
   const refineResult = document.getElementById("laue-refine-result");
   const idealResult = document.getElementById("laue-ideal-result");
+  const projectSections = document.querySelectorAll(".laue-tools-scroll details[id]");
+  const projectStatus = document.getElementById("laue-project-status");
 
   const ctx = canvas.getContext("2d");
   const overlayCtx = overlayCanvas ? overlayCanvas.getContext("2d") : null;
@@ -123,6 +128,8 @@
       maxHklSq: 200,
       qMin: 0,
       qMax: 25,
+      peakDetectionMode: "adaptive",
+      peakSignificance: 5,
       peakThreshold: 100,
       peakMinRadius: 5,
       peakMatchRadius: 10
@@ -131,6 +138,7 @@
     observedPeaks: [],
     zones: [],
     pendingZone: null,
+    highlightedRow: null,
     mode: "pan-orientation",
     rotationCenter: null, // null follows the beam center; otherwise fixed image coordinates
     view: { zoom: 1, fitScale: 1, centerX: null, centerY: null, tx: 0, ty: 0, totalScale: 1 },
@@ -142,6 +150,7 @@
   };
 
   let imagePersistTimer = null;
+  let pendingImports = 0;
   let reprocessTimer = null;
   let intensityModelCache = null;
   /** Long side of the blank stand-in; follows the last cleared image so pixel offsets keep their meaning. */
@@ -224,6 +233,8 @@
     inst.qMin = num("laue-q-min");
     inst.qMax = num("laue-q-max");
     delete inst.patternRotation;
+    inst.peakDetectionMode = document.getElementById("laue-detection-mode").value;
+    inst.peakSignificance = num("laue-peak-significance");
     inst.peakThreshold = num("laue-peak-threshold");
     inst.peakMinRadius = num("laue-peak-min-radius");
     inst.peakMatchRadius = num("laue-match-radius");
@@ -259,6 +270,7 @@
       "laue-max-hkl-sq": inst.maxHklSq,
       "laue-q-min": inst.qMin,
       "laue-q-max": inst.qMax,
+      "laue-peak-significance": inst.peakSignificance ?? 5,
       "laue-peak-threshold": inst.peakThreshold,
       "laue-peak-min-radius": inst.peakMinRadius,
       "laue-match-radius": inst.peakMatchRadius
@@ -267,6 +279,8 @@
       const el = document.getElementById(id);
       if (el) el.value = val;
     }
+    document.getElementById("laue-detection-mode").value = inst.peakDetectionMode === "absolute" ? "absolute" : "adaptive";
+    syncDetectionControls();
     document.getElementById("laue-laue-mode").value = inst.laueMode || "backscatter";
     document.getElementById("laue-sign-omega").value = String(inst.sampleSignOmega || 1);
     document.getElementById("laue-sign-chi").value = String(inst.sampleSignChi || 1);
@@ -660,7 +674,7 @@
     redraw();
   }
 
-  function refreshCorrectedDisplay(rescaleIntensity) {
+  function refreshCorrectedDisplay(rescaleIntensity, predictionOptions) {
     if (!state.transformedData) return;
     if (state.instrument.beamX == null && state.transformedData) {
       state.instrument.beamX = state.transformedData.width / 2;
@@ -684,7 +698,7 @@
     }
     renderDisplayOnly();
     applyViewTransform();
-    updatePredictions();
+    updatePredictions(predictionOptions);
   }
 
   function onBeamCenterChanged(options = {}) {
@@ -836,28 +850,38 @@
     resultEl.textContent = `Aligned (${hkl.join(" ")}) to beam — dot product ${aligned.alignment.toFixed(5)}.`;
   }
 
-  function syncColorbarHeight() {
-    if (!canvasViewport || !colorbarCanvas) return;
-    const h = Math.max(180, Math.min(canvasViewport.clientHeight || 220, 480));
-    colorbarCanvas.height = h;
-  }
-
   function updateColorbar() {
     if (!state.displayData || isBlankDetector() || !colorbarCanvas) return;
-    syncColorbarHeight();
     const display = readDisplaySettings();
-    const limits = displayIntensityLimits();
-    const result = LaueFormats.renderColorbar(
-      colorbarCanvas,
-      {
-        ...display,
-        vmin: limits.min,
-        vmax: limits.max
-      },
-      limits.max
-    ) || { minI: 0, maxI: 0 };
-    if (colorbarMaxEl) colorbarMaxEl.textContent = formatIntensity(result.maxI);
-    if (colorbarMinEl) colorbarMinEl.textContent = formatIntensity(result.minI);
+    const { min, max } = displayIntensityLimits();
+    const height = Math.max(1, Math.min(720, Math.round(canvasViewport.clientHeight * 0.84)));
+    const { exponent, ticks } = LaueFormats.colorbarTicks(min, max, height);
+    colorbarColumn.hidden = !ticks.length;
+    if (!ticks.length) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    colorbarColumn.style.height = `${height}px`;
+    colorbarCanvas.width = Math.max(1, Math.round(colorbarCanvas.clientWidth * dpr));
+    colorbarCanvas.height = Math.max(1, Math.round(height * dpr));
+    LaueFormats.renderColorbar(colorbarCanvas, { ...display, vmin: min, vmax: max });
+    colorbarTicks.replaceChildren(...ticks.map(({ fraction, label }) => {
+      const tick = document.createElement("span");
+      tick.style.top = `${100 * (1 - fraction)}%`;
+      tick.textContent = label;
+      return tick;
+    }));
+
+    const normalized = state.corrections.radialNormalize;
+    const title = display.invertIntensity
+      ? (normalized ? "Inverted normalized intensity" : "Inverted intensity")
+      : (normalized ? "Normalized intensity" : "Intensity");
+    colorbarColumn.setAttribute("aria-label", `${title} from ${min} to ${max}`);
+    colorbarTitle.textContent = height < 250 ? "Intensity" : title;
+    if (exponent) {
+      const power = document.createElement("sup");
+      power.textContent = String(exponent).replace("-", "−");
+      colorbarTitle.append(" (×10", power, ")");
+    }
   }
 
   function formatIntensity(value) {
@@ -1011,7 +1035,8 @@
       applyIntensityRangeFromData();
       refreshCorrectedDisplay();
       resetViewToFit();
-      requestAnimationFrame(() => resetViewToFit());
+      const loaded = state.rawData;
+      requestAnimationFrame(() => { if (state.rawData === loaded) resetViewToFit(); });
     } else {
       reprocessImage();
       applyViewTransform();
@@ -1067,8 +1092,13 @@
   }
 
   async function persistImageCache() {
-    if (!state.rawData) return;
+    const image = state.rawData;
+    if (!image) return;
     const db = await openImageCacheDb();
+    if (state.rawData !== image) {
+      db.close();
+      return;
+    }
     const intensities = state.rawData.intensities.slice();
     const record = {
       fileName: state.lastLoadedFileName || "cached-image",
@@ -1160,7 +1190,7 @@
   }
 
   /** Show a blank detector when no image is loaded so the simulated pattern can still be viewed. */
-  function showBlankDetector() {
+  function showBlankDetector(keepView = false) {
     const { width, height } = blankDetectorSize();
     state.rawData = null;
     state.transformedData = null;
@@ -1169,8 +1199,13 @@
     state.instrument.beamX = width / 2;
     state.instrument.beamY = height / 2;
     renderDisplayOnly();
+    if (keepView) {
+      applyViewTransform();
+      return;
+    }
     resetViewToFit();
-    requestAnimationFrame(() => resetViewToFit());
+    const blank = state.displayData;
+    requestAnimationFrame(() => { if (state.displayData === blank) resetViewToFit(); });
   }
 
   /** Rebuild the blank detector when the detector aspect ratio changes. */
@@ -1379,8 +1414,13 @@
       state.intensitySpots = [];
       setStatus(err.message);
     }
-    if (options?.rematch !== false) rematchObservedPeaksIfAny();
-    if (options?.rematch !== false) matchZones();
+    if (options?.rematch === false) {
+      LaueMath.updateAssignmentResiduals(state.crystal, config, imageSize,
+        state.predictedPeaks, state.observedPeaks, state.zones);
+    } else {
+      rematchObservedPeaksIfAny();
+      matchZones();
+    }
     redraw();
   }
 
@@ -1411,6 +1451,51 @@
         </tr>`)
       .join("");
     peaksTbody.innerHTML = rows || '<tr><td colspan="4">No peaks in range.</td></tr>';
+  }
+
+  // Older sessions and newly detected observations are active by default.
+  function isActive(item) {
+    return item.active !== false;
+  }
+
+  function renderObservations() {
+    const peaks = state.observedPeaks, zones = state.zones;
+    const total = peaks.length + zones.length;
+    const count = peaks.filter(isActive).length + zones.filter(isActive).length;
+    const summary = `${count} / ${total} active`;
+    if (observationCount.textContent !== summary) observationCount.textContent = summary;
+    if (!observationList.open) return;
+    document.getElementById("laue-observations-empty").hidden = total > 0;
+    observationRows.closest("table").hidden = !total;
+    const position = p => `(${Number(p.x).toFixed(1)}, ${Number(p.y).toFixed(1)})`;
+    // Keep the same controls in place across rematches to preserve focus and scroll.
+    while (observationRows.rows.length > total) observationRows.deleteRow(-1);
+    for (let i = 0; i < total; i++) {
+      const zone = i >= peaks.length;
+      const index = zone ? i - peaks.length : i;
+      const item = zone ? zones[index] : peaks[index];
+      const name = `${zone ? "Zone" : "Peak"} ${index + 1}`;
+      const indices = zone ? item.uvw && `[${item.uvw.join(" ")}]`
+        : item.matchedH != null && `(${item.matchedH} ${item.matchedK} ${item.matchedL})`;
+      const delta = zone ? item.angleDeg : item.matchDist;
+      const residual = indices && Number.isFinite(delta) ? delta.toFixed(2) + (zone ? "°" : " px") : "—";
+      const coords = zone ? `${position(item.p1)} → ${position(item.p2)}` : position(item);
+      const columns = [name, indices || "Unindexed", residual, coords];
+      let row = observationRows.rows[i];
+      if (!row) {
+        row = observationRows.insertRow();
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        row.insertCell().append(input);
+        columns.forEach(() => row.insertCell());
+      }
+      const checkbox = row.cells[0].firstElementChild;
+      if (checkbox.checked !== isActive(item)) checkbox.checked = isActive(item);
+      if (row.cells[1].textContent !== name) checkbox.setAttribute("aria-label", `Use ${name} in refinement`);
+      columns.forEach((value, j) => {
+        if (row.cells[j + 1].textContent !== value) row.cells[j + 1].textContent = value;
+      });
+    }
   }
 
   function viewTotalScale() {
@@ -1583,13 +1668,36 @@
       overlayCtx.lineWidth = overlay.obsLineWidth ?? 2;
       for (const p of state.observedPeaks) {
         const pos = imageToViewport(p.x, p.y);
+        if (!isActive(p)) overlayCtx.setLineDash([3, 3]);
         overlayCtx.beginPath();
         overlayCtx.arc(pos.x, pos.y, overlay.obsRadius ?? 5, 0, Math.PI * 2);
         overlayCtx.stroke();
+        if (!isActive(p)) overlayCtx.setLineDash([]);
         if (overlay.showObservedLabels && p.matchedH != null) {
           drawPeakIndexLabel(overlayCtx, pos, p.matchedH, p.matchedK, p.matchedL, obsA);
         }
       }
+    }
+
+    if (state.highlightedRow) {
+      const i = state.highlightedRow.sectionRowIndex;
+      const peak = state.observedPeaks[i], zone = state.zones[i - state.observedPeaks.length];
+      const points = peak && overlay.showObservedPeaks ? [peak]
+        : zone && overlay.showZones ? [zone.p1, zone.p2] : [];
+      overlayCtx.save();
+      overlayCtx.globalAlpha = 1;
+      for (const point of points) {
+        const pos = imageToViewport(point.x, point.y);
+        overlayCtx.beginPath();
+        overlayCtx.arc(pos.x, pos.y, (peak ? overlay.obsRadius : 4) + 5, 0, 2 * Math.PI);
+        overlayCtx.strokeStyle = "#142537";
+        overlayCtx.lineWidth = 4;
+        overlayCtx.stroke();
+        overlayCtx.strokeStyle = "#39eaff";
+        overlayCtx.lineWidth = 2;
+        overlayCtx.stroke();
+      }
+      overlayCtx.restore();
     }
 
     if (overlay.showBeamCenter && (state.rotationCenter || state.mode === "rotate-pattern" || state.mode === "move-rotation-center")) {
@@ -1620,6 +1728,7 @@
   }
 
   function redraw() {
+    renderObservations();
     if (!state.imageData) return;
     ctx.putImageData(state.imageData, 0, 0);
     redrawOverlays();
@@ -1828,6 +1937,8 @@
       transform: state.transform,
       display: readDisplaySettings(),
       refinement: readRefinementSettings(),
+      alignBeamHKL: document.getElementById("laue-align-beam-hkl").value,
+      identifyTolerance: document.getElementById("laue-identify-tolerance").value,
       idealOrientation: {
         beam: document.getElementById("laue-target-beam-hkl").value,
         horizontal: document.getElementById("laue-target-horiz-hkl").value
@@ -1836,15 +1947,19 @@
       overlay: readOverlaySettings(),
       view: state.view,
       rotationCenter: state.rotationCenter,
-      zones: (state.zones || []).map(({ p1, p2, uvw }) => ({ p1: { ...p1 }, p2: { ...p2 }, uvw: uvw?.slice() || null })),
-      observedPeaks: state.observedPeaks.map(({ x, y, matchedH, matchedK, matchedL }) => ({
-        x, y, matchedH, matchedK, matchedL
+      zones: (state.zones || []).map(({ p1, p2, uvw, angleDeg, active }) => ({
+        p1: { ...p1 }, p2: { ...p2 }, uvw: uvw?.slice() || null, angleDeg, active: active !== false
+      })),
+      observedPeaks: state.observedPeaks.map(({ x, y, matchedH, matchedK, matchedL, matchDist, active, manual }) => ({
+        x, y, matchedH, matchedK, matchedL, matchDist, active: active !== false, manual: !!manual
       }))
     };
   }
 
-  function loadConfigFromObject(obj) {
+  function loadConfigFromObject(obj, { deferRender = false } = {}) {
     if (!obj) return;
+    if (typeof obj.alignBeamHKL === "string") document.getElementById("laue-align-beam-hkl").value = obj.alignBeamHKL;
+    if (typeof obj.identifyTolerance === "string") document.getElementById("laue-identify-tolerance").value = obj.identifyTolerance;
     if (obj.refinement) {
       const ids = ["omega", "chi", "phi", "distance", "offset-x", "offset-y", "det-omega", "det-chi"];
       REFINE_PARAM_KEYS.forEach((key, i) => {
@@ -1866,10 +1981,10 @@
         incompleteAtomSites: obj.crystal.incompleteAtomSites || [],
         incompleteSymmetryOperations: !!obj.crystal.incompleteSymmetryOperations
       };
-      for (const [key, val] of Object.entries(obj.crystal)) {
-        if (key === "presetId" || key === "structureModel" || key === "chemicalFormula") continue;
+      for (const key of ["a", "b", "c", "alpha", "beta", "gamma", "spaceGroup"]) {
+        const val = obj.crystal[key];
         const el = document.getElementById(`laue-${key === "spaceGroup" ? "spacegroup" : key}`);
-        if (el) el.value = val;
+        if (el && val != null) el.value = val;
       }
     }
     if (obj.crystalMeta) {
@@ -1915,8 +2030,11 @@
     if (obj.observedPeaks) state.observedPeaks = obj.observedPeaks.map((p, i) => ({ ...p, id: i }));
     state.zones = (Array.isArray(obj.zones) ? obj.zones : []).filter(zone =>
       [zone?.p1?.x, zone?.p1?.y, zone?.p2?.x, zone?.p2?.y].every(Number.isFinite))
-      .map(zone => ({ p1: { ...zone.p1 }, p2: { ...zone.p2 }, uvw: Array.isArray(zone.uvw) && zone.uvw.length === 3 &&
-        zone.uvw.every(Number.isInteger) && zone.uvw.some(v => v !== 0) ? zone.uvw.slice() : null }));
+      .map(zone => ({
+        p1: { ...zone.p1 }, p2: { ...zone.p2 }, active: isActive(zone), angleDeg: zone.angleDeg,
+        uvw: Array.isArray(zone.uvw) && zone.uvw.length === 3 && zone.uvw.every(Number.isInteger) &&
+          zone.uvw.some(v => v !== 0) ? zone.uvw.slice() : null
+      }));
     state.pendingZone = null;
     if (obj.view) state.view = { ...state.view, ...obj.view };
     state.rotationCenter = obj.rotationCenter &&
@@ -1929,10 +2047,134 @@
     document.getElementById("laue-invert-intensity").checked = !!state.display.invertIntensity;
     writeOverlaySettingsToForm(state.overlay);
     if (spaceGroupFieldsLink) spaceGroupFieldsLink.sync();
+    if (deferRender) return;
     if (state.rawData) reprocessImage();
     else if (isBlankDetector()) updatePredictions();
     else applyViewTransform();
     drawCurveEditor();
+  }
+
+  // A pending CIF, cached image or detector read must not overwrite a project.
+  async function trackImport(promise) {
+    pendingImports++;
+    try { await promise; } finally { pendingImports--; }
+  }
+
+  function snapshotProject() {
+    // Keep full measurement records (including shape statistics and fixed
+    // assignments). The lightweight settings cache stores only a subset.
+    const config = saveConfigToObject();
+    config.observedPeaks = state.observedPeaks;
+    config.zones = state.zones;
+    const results = state.orientationResults;
+    return {
+      config,
+      rawData: state.rawData,
+      session: {
+        fileName: state.lastLoadedFileName,
+        blankLongSidePx,
+        preset: document.getElementById("crystal-preset").value,
+        cifStatus: document.getElementById("cif-status").textContent,
+        openSections: Array.from(projectSections).filter(section => section.open).map(section => section.id),
+        mode: state.mode,
+        pendingZone: state.pendingZone,
+        refinementUndo: state.refinementUndo,
+        refineResult: refineResult.textContent,
+        idealResult: idealResult.textContent,
+        alignResult: document.getElementById("laue-align-beam-result").textContent,
+        orientations: results && identificationIsCurrent(results.inputs) ? results.result : null,
+        selectedOrientation: results?.selected
+      }
+    };
+  }
+
+  function applyProject({ rawData, config, session }) {
+    window.clearTimeout(reprocessTimer);
+    reprocessTimer = null;
+    blankLongSidePx = session.blankLongSidePx;
+    // Detach the old detector first. Its dimensions must never be used to
+    // normalize beam coordinates or transform the incoming measurements.
+    state.highlightedRow = null;
+    state.displayData = state.transformedData = state.rawIntensityRange = null;
+    state.rawData = rawData;
+    state.lastLoadedFileName = session.fileName;
+    for (const section of projectSections) section.open = session.openSections.includes(section.id);
+    loadConfigFromObject(config, { deferRender: true });
+    document.getElementById("crystal-preset").value = session.preset;
+    const cifStatus = document.getElementById("cif-status");
+    cifStatus.textContent = session.cifStatus;
+    cifStatus.classList.remove("tool-cif-status-error");
+    showError("");
+    state.refinementUndo = session.refinementUndo
+      ? Object.fromEntries(REFINE_PARAM_KEYS.map(key => [key, session.refinementUndo[key]])) : null;
+    setRefinementUndoAvailable(!!state.refinementUndo);
+    refineResult.textContent = session.refineResult;
+    idealResult.textContent = session.idealResult;
+    document.getElementById("laue-align-beam-result").textContent = session.alignResult;
+    if (rawData) {
+      updateTransformedDataFromRaw();
+      refreshCorrectedDisplay(false, { rematch: false });
+    } else {
+      showBlankDetector(true);
+      updatePredictions({ rematch: false });
+    }
+    setMode(modeButtons.some(button => button.dataset.mode === session.mode) ? session.mode : "view");
+    if (state.mode === "add-zone" && session.pendingZone) {
+      state.pendingZone = session.pendingZone;
+      redrawOverlays();
+      setStatus("Click a second point on the zone; Esc cancels.");
+    }
+    state.orientationResults = null;
+    identifyList.replaceChildren();
+    identifyStatus.textContent = "";
+    if (session.orientations) showOrientationCandidates(session.orientations, identificationInputs(), session.selectedOrientation);
+  }
+
+  function projectReady() {
+    if (pendingImports || state.refinementRun || state.identificationRun) {
+      projectStatus.textContent = "Wait for the current import, search or fit to finish.";
+      return false;
+    }
+    return true;
+  }
+
+  function saveProject() {
+    if (!projectReady()) return;
+    try {
+      const file = LaueProject.encode(snapshotProject());
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(file);
+      link.download = (state.lastLoadedFileName.replace(/\.[^.]+$/, "") || "laue-project") + ".laue";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      projectStatus.textContent = `Saved ${link.download}.`;
+    } catch (error) {
+      projectStatus.textContent = `Could not save project. ${error.message}`;
+    }
+  }
+
+  async function loadProject(file) {
+    if (!projectReady()) return;
+    const layout = document.querySelector(".laue-layout");
+    layout.inert = true;
+    projectStatus.textContent = "Loading project…";
+    try {
+      const project = await LaueProject.decode(file);
+      const previous = snapshotProject();
+      try {
+        applyProject(project);
+      } catch (error) {
+        applyProject(previous);
+        throw error;
+      }
+      persistConfig();
+      if (!project.rawData) await deleteImageCache().catch(() => {});
+      projectStatus.textContent = `Loaded ${file.name}.`;
+    } catch (error) {
+      projectStatus.textContent = `Could not load project. ${error.message}`;
+    } finally {
+      layout.inert = false;
+    }
   }
 
   function persistConfig() {
@@ -1949,6 +2191,29 @@
     } catch (_) { /* ignore */ }
   }
 
+  function syncDetectionControls() {
+    const local = document.getElementById("laue-detection-mode").value === "adaptive";
+    document.getElementById("laue-significance-field").hidden = !local;
+    document.getElementById("laue-threshold-field").hidden = local;
+    document.getElementById("laue-peak-radius-label").textContent = local ? "Spot radius (px)" : "Min. peak radius (px)";
+    document.getElementById("laue-local-hint").hidden = !local;
+    document.getElementById("laue-fixed-hint").hidden = local;
+  }
+
+  function mergeDetections(previous, detected, radius) {
+    // Respect explicit additions and manual drags. Carry exclusions over to
+    // nearby re-detections without transferring them to unrelated spots.
+    const manual = previous.filter(p => p.manual);
+    const excluded = previous.filter(p => !p.manual && p.active === false);
+    const result = manual.slice();
+    for (const peak of detected) {
+      const nearby = p => Math.hypot(p.x - peak.x, p.y - peak.y) <= Math.max(1, radius / 2);
+      if (manual.some(nearby)) continue;
+      result.push({ ...peak, active: !excluded.some(nearby) });
+    }
+    return result.map((p, id) => ({ ...p, id }));
+  }
+
   function runAutoDetect() {
     if (!state.displayData) return;
     if (isBlankDetector()) {
@@ -1956,6 +2221,16 @@
       return;
     }
     const inst = readInstrument();
+    const local = inst.peakDetectionMode === "adaptive";
+    if (!Number.isInteger(inst.peakMinRadius) || inst.peakMinRadius < 1 ||
+        2 * inst.peakMinRadius >= Math.min(state.displayData.width, state.displayData.height)) {
+      setStatus("Enter a positive whole-pixel radius less than half the shorter image side.");
+      return;
+    }
+    if (local ? inst.peakSignificance < 1 : !document.getElementById("laue-peak-threshold").value) {
+      setStatus(local ? "Enter a signal-to-noise cutoff of at least 1." : "Enter an intensity threshold.");
+      return;
+    }
     const display = readDisplaySettings();
     const range = LaueFormats.intensityRange(state.displayData.intensities);
     const maxI = display.vmax ?? range.max;
@@ -1967,7 +2242,7 @@
       display.invertIntensity
     );
     const beam = beamCenterPosition();
-    state.observedPeaks = LaueMath.autoDetectPeaks(
+    const detected = LaueMath.autoDetectPeaks(
       intensities,
       state.displayData.width,
       state.displayData.height,
@@ -1975,12 +2250,18 @@
       inst.peakMinRadius,
       {
         beamX: beam.x,
-        beamY: beam.y
+        beamY: beam.y,
+        mode: inst.peakDetectionMode,
+        significance: inst.peakSignificance
       }
     );
-    matchPeaks();
+    state.observedPeaks = mergeDetections(state.observedPeaks, detected, inst.peakMinRadius);
+    const message = matchPeaks();
     redraw();
-    setStatus(`Detected ${state.observedPeaks.length} peaks.`);
+    persistConfig();
+    const hint = local ? "Try a lower signal-to-noise cutoff or a different spot radius."
+      : "Try a lower threshold or local background detection.";
+    setStatus(`Detected ${detected.length} peaks. ${message}` + (detected.length ? "" : " " + hint));
   }
 
   const REFINE_PARAM_KEYS = [
@@ -1990,8 +2271,7 @@
   ];
 
   function matchRadiusPx() {
-    const radius = num("laue-match-radius");
-    return radius > 0 ? radius : 10;
+    return Math.max(0, num("laue-match-radius"));
   }
 
   function countMatchedPeaks(peaks) {
@@ -2009,6 +2289,7 @@
 
   function matchPeaksStatusMessage() {
     const radius = matchRadiusPx();
+    if (!radius) return "Enter a positive match radius to assign indices.";
     const matched = countMatchedPeaks(state.observedPeaks);
     const total = state.observedPeaks.length;
     return `Matched ${matched} / ${total} observed peaks within ${radius} px.`;
@@ -2047,7 +2328,8 @@
       inputs.fingerprint === identificationInputs().fingerprint;
   }
 
-  function showOrientationCandidates(result, inputs) {
+  function showOrientationCandidates(result, inputs, selected = -1) {
+    state.orientationResults = { result, inputs, selected };
     const { candidates, peakCount, zoneCount } = result;
     identifyStatus.textContent = candidates.length
       ? `Found ${candidates.length} candidates. Select one to set the sample orientation.`
@@ -2059,7 +2341,7 @@
       const fit = document.createElement("span");
       button.type = "button";
       button.className = "button secondary";
-      button.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-pressed", String(i === selected));
       angles.textContent = `${i + 1}. Ω ${candidate.omega.toFixed(2)}° · χ ${candidate.chi.toFixed(2)}° · Φ ${candidate.phi.toFixed(2)}°`;
       fit.textContent = [
         peakCount ? `${candidate.matchedPeaks}/${peakCount} peaks` : "",
@@ -2082,6 +2364,7 @@
         document.getElementById("laue-sample-omega").value = candidate.omega;
         document.getElementById("laue-sample-chi").value = candidate.chi;
         document.getElementById("laue-sample-phi").value = candidate.phi;
+        state.orientationResults.selected = i;
         state.refinementUndo = null;
         setRefinementUndoAvailable(false);
         refineResult.textContent = "";
@@ -2107,6 +2390,7 @@
     const startBtn = document.getElementById("laue-identify-btn");
     const cancelBtn = document.getElementById("laue-identify-cancel-btn");
     state.identificationRun = run;
+    state.orientationResults = null;
     startBtn.disabled = true;
     cancelBtn.hidden = false;
     identifyList.replaceChildren();
@@ -2176,8 +2460,8 @@
 
   function refinementFingerprint() {
     return JSON.stringify({ crystal: readCrystal(), instrument: readInstrument(), transform: state.transform,
-      settings: readRefinementSettings(), peaks: state.observedPeaks.map(p => [p.x,p.y,p.matchedH,p.matchedK,p.matchedL]),
-      zones: (state.zones || []).map(zone => [zone.p1, zone.p2, zone.uvw]) });
+      settings: readRefinementSettings(), peaks: state.observedPeaks.map(p => [p.x,p.y,p.matchedH,p.matchedK,p.matchedL,isActive(p)]),
+      zones: state.zones.map(zone => [zone.p1, zone.p2, zone.uvw, isActive(zone)]) });
   }
 
   async function runRefinement() {
@@ -2196,10 +2480,14 @@
     }
     matchPeaks();
     if (state.zones?.length) matchZones();
-    const matchMsg = matchPeaksStatusMessage();
-    const zoneCount = (state.zones || []).filter(zone => zone.uvw).length;
-    const constraintMsg = zoneCount ? `${matchMsg} ${zoneCount} indexed zones.` : matchMsg;
-    const matchedCount = countMatchedPeaks(state.observedPeaks);
+    renderObservations();
+    redrawOverlays();
+    const observations = state.observedPeaks.filter(p => isActive(p) && p.matchedH != null).map(p => ({ ...p }));
+    const zones = state.zones.filter(zone => isActive(zone) && zone.uvw)
+      .map(zone => ({ p1: { ...zone.p1 }, p2: { ...zone.p2 }, uvw: zone.uvw.slice() }));
+    const matchedCount = observations.length, zoneCount = zones.length;
+    const constraintMsg = `${matchedCount} matched peak${matchedCount === 1 ? "" : "s"} and ` +
+      `${zoneCount} indexed zone${zoneCount === 1 ? "" : "s"} selected.`;
     const selectedParamCount = countRefinementParameters(flags);
     const minMatched = minMatchedPeaksForRefinement(flags);
     if (!selectedParamCount || matchedCount + zoneCount < minMatched) {
@@ -2211,8 +2499,6 @@
     const crystal = readCrystal();
     const config = buildConfig(readInstrument());
     const imageSize = { width: state.displayData.width, height: state.displayData.height };
-    const observations = state.observedPeaks.map(p => ({ ...p }));
-    const zones = (state.zones || []).filter(zone => zone.uvw).map(zone => ({ p1: { ...zone.p1 }, p2: { ...zone.p2 }, uvw: zone.uvw.slice() }));
     const fingerprint = refinementFingerprint();
     const image = state.rawData || state.displayData;
     const run = { cancelled: false, contextChanged: false };
@@ -2385,6 +2671,7 @@
     overlayCtx.beginPath(); overlayCtx.rect(origin.x, origin.y, size.width * total, size.height * total); overlayCtx.clip();
     for (const zone of zones) {
       overlayCtx.globalAlpha = .9;
+      overlayCtx.setLineDash(isActive(zone) ? [] : [6, 4]);
       overlayCtx.strokeStyle = "#ee8a16"; overlayCtx.fillStyle = "#ee8a16"; overlayCtx.lineWidth = 1.5;
       for (const points of LaueMath.zoneCurve(zone, config, size)) {
         overlayCtx.beginPath();
@@ -2447,7 +2734,7 @@
         return;
       }
       state.zones.push(zone); state.pendingZone = null;
-      matchZones(); persistConfig();
+      matchZones(); renderObservations(); persistConfig();
       setStatus(zone.uvw ? `Added zone [${zone.uvw.join(" ")}], deviation ${zone.angleDeg.toFixed(2)}°.` : "Zone added; no axis within 5°. Check orientation or adjust endpoints.");
     }
     redrawOverlays();
@@ -2524,7 +2811,7 @@
     if (state.mode === "add-zone") { addZonePoint(pos); return; }
     if (state.mode === "remove-zone") {
       const hit = findZoneHit(pos, false);
-      if (hit) { state.zones.splice(hit.index, 1); redrawOverlays(); persistConfig(); }
+      if (hit) { state.zones.splice(hit.index, 1); renderObservations(); redrawOverlays(); persistConfig(); }
       return;
     }
     if (state.mode === "move-zone") {
@@ -2538,16 +2825,20 @@
     }
 
     if (state.mode === "add-peak") {
-      state.observedPeaks.push({ x: pos.x, y: pos.y, id: state.observedPeaks.length });
+      state.observedPeaks.push({ x: pos.x, y: pos.y, id: state.observedPeaks.length, manual: true });
       matchPeaks();
       redraw();
+      persistConfig();
       return;
     }
 
     if (state.mode === "remove-peak") {
       const hit = findObservedPeakIndex(pos.x, pos.y);
-      if (hit >= 0) state.observedPeaks.splice(hit, 1);
+      if (hit < 0) return;
+      state.observedPeaks.splice(hit, 1);
+      rematchObservedPeaksIfAny();
       redraw();
+      persistConfig();
       return;
     }
 
@@ -2689,6 +2980,7 @@
     } else if (state.drag.type === "move-peak") {
       const peak = state.observedPeaks[state.drag.index];
       if (peak) {
+        peak.manual = true;
         peak.x = pos.x - state.drag.dx;
         peak.y = pos.y - state.drag.dy;
         redraw();
@@ -2777,6 +3069,40 @@
   }
 
   function bindEvents() {
+    const projectInput = document.getElementById("laue-project-file");
+    document.getElementById("laue-save-project-btn").addEventListener("click", saveProject);
+    document.getElementById("laue-load-project-btn").addEventListener("click", () => {
+      if (projectReady()) projectInput.click();
+    });
+    projectInput.addEventListener("change", () => {
+      const file = projectInput.files[0];
+      projectInput.value = "";
+      if (file) loadProject(file);
+    });
+    const highlight = row => {
+      if (state.highlightedRow === row) return;
+      state.highlightedRow = row;
+      redrawOverlays();
+    };
+    observationRows.addEventListener("pointerover", event => highlight(event.target.closest("tr")));
+    observationRows.addEventListener("pointerleave", () => highlight(null));
+    observationRows.addEventListener("focusin", event => highlight(event.target.closest("tr")));
+    observationRows.addEventListener("focusout", () => highlight(null));
+    observationList.addEventListener("toggle", () => {
+      highlight(null);
+      renderObservations();
+    });
+    observationRows.addEventListener("change", event => {
+      const i = event.target.closest("tr").sectionRowIndex;
+      const n = state.observedPeaks.length;
+      const item = i < n ? state.observedPeaks[i] : state.zones[i - n];
+      item.active = event.target.checked;
+      if (i < n) setStatus(matchPeaks());
+      if (!state.refinementRun) refineResult.textContent = "";
+      renderObservations();
+      redrawOverlays();
+      persistConfig();
+    });
     document.addEventListener("keydown", event => {
       if (event.key === "Escape" && state.pendingZone) {
         state.pendingZone = null; redrawOverlays(); setStatus("Zone creation cancelled.");
@@ -2784,7 +3110,7 @@
     });
     document.getElementById("laue-file-input").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
-      if (file) loadFile(file);
+      if (file) trackImport(loadFile(file));
       e.target.value = "";
     });
     document.getElementById("laue-upload-btn").addEventListener("click", () => {
@@ -2793,12 +3119,13 @@
     if (clearImageBtn) clearImageBtn.addEventListener("click", clearImage);
 
     document.addEventListener("paste", (e) => {
+      if (document.querySelector(".laue-layout").inert) return;
       const items = e.clipboardData && e.clipboardData.items;
       if (!items) return;
       for (const item of items) {
         if (item.type.startsWith("image/")) {
           const file = item.getAsFile();
-          if (file) loadFile(file);
+          if (file) trackImport(loadFile(file));
           break;
         }
       }
@@ -2914,8 +3241,8 @@
       redraw();
       setStatus(
         removed
-          ? `Removed ${removed} un-indexed peak${removed === 1 ? "" : "s"} (${state.observedPeaks.length} remaining).`
-          : "No un-indexed peaks to remove."
+          ? `Removed ${removed} unindexed peak${removed === 1 ? "" : "s"} (${state.observedPeaks.length} remaining).`
+          : "No unindexed peaks to remove."
       );
       persistConfig();
     });
@@ -3008,8 +3335,9 @@
           if (el.id === "laue-det-offset-x" || el.id === "laue-det-offset-y") onBeamCenterChanged();
           else if (el.id === "laue-match-radius") {
             rematchObservedPeaksIfAny();
+            setStatus(matchPeaksStatusMessage());
             redraw();
-          } else if (el.id !== "laue-peak-threshold" && el.id !== "laue-peak-min-radius") {
+          } else if (!el.closest("#laue-detection-fields")) {
             updatePredictions();
           }
           persistConfig();
@@ -3022,8 +3350,9 @@
             onBeamCenterChanged();
           } else if (el.id === "laue-match-radius") {
             rematchObservedPeaksIfAny();
+            setStatus(matchPeaksStatusMessage());
             redraw();
-          } else if (el.id !== "laue-peak-threshold" && el.id !== "laue-peak-min-radius") {
+          } else if (!el.closest("#laue-detection-fields")) {
             updatePredictions();
           }
           persistConfig();
@@ -3051,6 +3380,10 @@
       window.addEventListener("resize", resizeViewer);
     }
 
+    document.getElementById("laue-detection-mode").addEventListener("change", () => {
+      syncDetectionControls();
+      persistConfig();
+    });
     document.getElementById("laue-auto-detect-btn").addEventListener("click", runAutoDetect);
     document.getElementById("laue-identify-btn").addEventListener("click", runOrientationIdentification);
     document.getElementById("laue-identify-cancel-btn").addEventListener("click", () => {
@@ -3079,7 +3412,7 @@
     document.getElementById("laue-config-file").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      file.text().then((text) => loadConfigFromObject(JSON.parse(text))).catch(() => showError("Invalid config file."));
+      trackImport(file.text().then((text) => loadConfigFromObject(JSON.parse(text))).catch(() => showError("Invalid config file.")));
       e.target.value = "";
     });
 
@@ -3090,11 +3423,11 @@
       cifFileInput.addEventListener("change", () => {
         const file = cifFileInput.files && cifFileInput.files[0];
         if (!file) return;
-        file.text().then((text) => applyCifData(parseCif(text))).catch((err) => {
+        trackImport(file.text().then((text) => applyCifData(parseCif(text))).catch((err) => {
           const status = document.getElementById("cif-status");
           status.textContent = err.message || "Could not read the CIF file.";
           status.classList.add("tool-cif-status-error");
-        });
+        }));
         cifFileInput.value = "";
       });
     }
@@ -3262,5 +3595,5 @@
     setMode("pan-orientation");
   }
 
-  bootstrap();
+  trackImport(bootstrap());
 })();
