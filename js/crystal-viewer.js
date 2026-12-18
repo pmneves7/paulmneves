@@ -2442,7 +2442,7 @@
       cutoff: num("bond-cutoff", 2.6),
       thickness: num("bond-thickness", 0.15),
       style: text("bond-style", "split"),
-      boundaryMode: text("bond-boundary-mode", "search") === "inside" ? "inside" : "search",
+      boundaryMode: text("bond-boundary-mode", "inside") === "search" ? "search" : "inside",
       color: text("bond-color", "#6b7280"),
       faceColor: text("poly-face-color", "#6b7280"),
       faceOpacity: Math.max(0, Math.min(1, num("poly-face-opacity", 0.32))),
@@ -2734,7 +2734,7 @@
       "lattice-arrow-head-width", "lattice-arrow-head-length", "lattice-label-font-size",
       "cell-line-thickness", "cell-line-color", "projection-mode", "background-color",
       "depth-fade-enabled", "depth-fade-start", "depth-fade-end",
-      "bond-cutoff", "bond-thickness", "bond-style", "bond-boundary-mode", "bond-color",
+      "bond-cutoff", "bond-thickness", "bond-style", "bond-color",
       "poly-face-color", "poly-face-opacity", "poly-edge-color", "poly-edge-thickness"
     ];
   }
@@ -2749,11 +2749,13 @@
   }
 
   function applyControlState(controls) {
+    $("bond-boundary-mode").value = "inside";
     if (!controls || typeof controls !== "object") return;
     $("lattice-compass-position").value = "bottom-left";
     $("show-atom-legend").checked = false;
     Object.entries(controls).forEach(([id, value]) => {
-      if (id === "crystal-spacegroup-setting") return;
+      // Older configs stored the new-rule form value alongside the actual bond rules.
+      if (id === "crystal-spacegroup-setting" || id === "bond-boundary-mode") return;
       const el = $(id);
       if (!el) return;
       if (el.type === "checkbox") el.checked = !!value;

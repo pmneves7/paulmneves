@@ -304,3 +304,20 @@ test('shared crystal overlays start with a corner compass and restore explicit s
   assert.equal(scene.compass.labels, true);
   assert.equal(scene.showAtomLegend, true);
 });
+
+test('new bond rules default inside even when loading an older config with outside search', () => {
+  const viewer = fixture('js/crystal-viewer.js', null, {
+    at: '  if (document.readyState === "loading") {',
+    code: '  globalThis.viewer = { applySerializedViewerState, readControlState, state };\n'
+  });
+  const { applySerializedViewerState, readControlState, state } = viewer.s.viewer;
+  assert.match(source('tools/crystal-viewer.html'), /id="bond-boundary-mode">\s*<option value="inside" selected>/);
+  assert.equal(applySerializedViewerState({
+    atoms: [],
+    controls: { 'bond-boundary-mode': 'search' },
+    bondRules: [{ boundaryMode: 'search' }, { boundaryMode: 'inside' }, {}]
+  }), true);
+  assert.equal(viewer.el('bond-boundary-mode').value, 'inside');
+  assert.equal(Object.hasOwn(readControlState(), 'bond-boundary-mode'), false);
+  assert.deepEqual(Array.from(state.bondRules, (rule) => rule.boundaryMode), ['search', 'inside', 'search']);
+});
