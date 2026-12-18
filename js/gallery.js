@@ -43,6 +43,13 @@ const GALLERY_ITEMS = [
     caption: "",
   },
   {
+    src: "media/gallery/ripples.jpeg",
+    date: "2025-09-29",
+    alt: "Sunlight patterns on rippling water",
+    title: "",
+    caption: "",
+  },
+  {
     src: "media/gallery/illuminated-glass-sphere.jpg",
     date: "2025-05-27",
     alt: "Illuminated lattice etched inside a glass sphere",
@@ -113,6 +120,13 @@ const GALLERY_ITEMS = [
     title: "",
     caption: "",
     fit: "contain",
+  },
+  {
+    src: "media/gallery/beamline3.jpg",
+    date: "2024-03-25", // Approximate.
+    alt: "",
+    title: "",
+    caption: "",
   },
   {
     src: "media/gallery/mosaic2.jpg",
@@ -218,18 +232,6 @@ const GALLERY_ITEMS = [
     src: "media/gallery/green-powder.jpg",
     date: "2017-03-08",
     alt: "Green powder in a translucent faceted mortar",
-    title: "",
-    caption: "",
-  },
-  {
-    src: "media/gallery/beamline3.jpg",
-    alt: "",
-    title: "",
-    caption: "",
-  },
-  {
-    src: "media/gallery/ripples.jpeg",
-    alt: "Sunlight patterns on rippling water",
     title: "",
     caption: "",
   },
