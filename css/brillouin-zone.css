@@ -1,0 +1,317 @@
+.bz-page main.laue-main {
+  padding-inline: clamp(0.75rem, 2vw, 2rem);
+}
+
+.bz-layout {
+  display: grid;
+  grid-template-columns: clamp(27rem, 38%, 30rem) minmax(0, 1fr);
+  gap: 0.8rem;
+}
+
+.bz-settings.laue-tools-scroll,
+.bz-viewer.laue-viewer-panel {
+  width: 100%;
+  max-width: none;
+  min-height: min(35rem, calc(100vh - 1rem));
+}
+
+.bz-page.laue-nav-hidden > header:focus-within {
+  transform: none;
+}
+
+.bz-settings .crystal-panel-header {
+  margin-bottom: 0.75rem;
+}
+
+.bz-settings .bz-two-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.bz-settings .tool-field select,
+.bz-settings input[type="color"] {
+  width: 100%;
+}
+
+.bz-import {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.bz-import button,
+.bz-apply {
+  min-height: 2.2rem;
+}
+
+.bz-apply,
+.bz-projection,
+.bz-custom-entry,
+.bz-bold {
+  margin-top: 0.7rem;
+}
+
+.bz-available-points {
+  overflow-wrap: anywhere;
+}
+
+.bz-available-points:empty {
+  display: none;
+}
+
+.bz-optional,
+.bz-credits {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+
+.bz-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.65rem;
+}
+
+.bz-toggle-grid label,
+.bz-bold {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+.bz-readout {
+  margin-top: 0.7rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.45rem;
+}
+
+.bz-readout summary {
+  cursor: pointer;
+  font-size: 0.87rem;
+  font-weight: 600;
+}
+
+.bz-readout .tool-grid {
+  margin-top: 0.55rem;
+}
+
+.bz-path-sequence {
+  margin: 0.55rem 0 0;
+  color: var(--accent-dark);
+  font-size: 0.88rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bz-status {
+  margin: 0.5rem 0 0;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.bz-status:empty {
+  display: none;
+}
+
+.bz-status[data-error="true"] {
+  color: #882a2c;
+  font-weight: 600;
+}
+
+.bz-settings textarea {
+  width: 100%;
+  padding: 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font: 0.84rem/1.55 ui-monospace, monospace;
+  resize: vertical;
+}
+
+.bz-viewer.laue-viewer-panel {
+  background: #fff;
+  margin: 0;
+  padding: 0.75rem;
+}
+
+.bz-viewer-header,
+.bz-viewer-footer,
+.bz-figure-actions,
+.bz-camera-actions,
+.bz-save-group {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.bz-viewer-header,
+.bz-viewer-footer {
+  justify-content: space-between;
+}
+
+.bz-viewer-header {
+  padding: 0 0.2rem 0.3rem;
+}
+
+.bz-viewer-header h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.18rem;
+  line-height: 1.3;
+}
+
+.bz-viewer-header .tool-note,
+.bz-viewer-footer .tool-note {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.bz-viewer-footer .tool-note {
+  flex: 1 1 13rem;
+}
+
+.bz-viewer button.button,
+.bz-settings button.button {
+  font-size: 0.83rem;
+  padding: 0.3rem 0.65rem;
+  line-height: 1.3;
+}
+
+.bz-viewer #bz-save {
+  background: var(--accent);
+  color: #fff;
+}
+
+.bz-viewer #bz-save:not(:disabled):hover {
+  background: var(--accent-dark);
+}
+
+.bz-save-group select {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.83rem;
+  padding: 0.2rem;
+}
+
+.bz-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 18rem;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.bz-stage canvas,
+.bz-labels,
+.bz-empty {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.bz-stage canvas,
+.bz-labels button {
+  touch-action: none;
+  cursor: grab;
+}
+
+.bz-stage canvas:active,
+.bz-labels button:active {
+  cursor: grabbing;
+}
+
+.bz-stage canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.bz-labels {
+  pointer-events: none;
+}
+
+.bz-labels button {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.bz-labels button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.bz-empty {
+  display: grid;
+  place-content: center;
+  padding: 2rem;
+  color: var(--muted);
+  text-align: center;
+  background: #fff;
+}
+
+.bz-empty[hidden] {
+  display: none;
+}
+
+.bz-output-status,
+.bz-output-status:empty {
+  display: block;
+  min-height: 1.35rem;
+  margin: 0;
+}
+
+.bz-credits {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.4rem 0.7rem;
+  border-radius: 6px;
+  background: var(--panel-strong);
+}
+
+@media (min-width: 861px) and (max-width: 1100px) {
+  .bz-page .bz-settings,
+  .bz-page .bz-viewer {
+    position: sticky;
+    height: calc(100vh - var(--laue-sticky-top) - 1rem);
+    max-height: calc(100vh - var(--laue-sticky-top) - 1rem);
+  }
+
+  .bz-page .bz-viewer {
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 860px) {
+  .bz-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bz-settings.laue-tools-scroll,
+  .bz-viewer.laue-viewer-panel {
+    min-height: 0;
+  }
+
+  body.laue-page.bz-page.laue-nav-hidden .bz-settings,
+  body.laue-page.bz-page.laue-nav-hidden .bz-viewer {
+    height: auto;
+    max-height: none;
+  }
+
+  .bz-viewer {
+    grid-row: 1;
+  }
+
+  .bz-stage {
+    flex: 1 0 min(65vh, 125vw);
+  }
+}

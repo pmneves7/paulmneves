@@ -422,6 +422,11 @@ section {
   margin-bottom: 1rem;
 }
 
+.card-thumb-contained {
+  object-fit: contain;
+  background: #fff;
+}
+
 .card-link:hover,
 .card-link:focus-visible {
   border-color: var(--accent);

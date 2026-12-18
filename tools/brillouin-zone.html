@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Visualize the first Brillouin zone and high-symmetry paths from a CIF file or lattice parameters. Adjust the 3D view and export a diagram." />
+  <title>Brillouin zone viewer | Paul M. Neves</title>
+  <link rel="canonical" href="https://paulmneves.com/tools/brillouin-zone.html" />
+  <link rel="icon" type="image/png" href="../media/favicon.png" />
+  <link rel="stylesheet" href="../css/site.css" />
+  <link rel="stylesheet" href="../css/brillouin-zone.css" />
+</head>
+<body class="laue-page bz-page">
+  <header>
+    <nav aria-label="Main navigation">
+      <a class="site-title" href="../index.html">Paul M. Neves</a>
+      <div class="nav-links">
+        <a href="../index.html#biography">Biography</a>
+        <a href="../research.html">Research</a>
+        <a href="../publications.html">Publications</a>
+        <a href="../news.html">News</a>
+        <a href="../gallery.html">Gallery</a>
+        <a href="../tools.html">Tools</a>
+        <a href="../games.html">Games</a>
+        <a href="../index.html#contact">Contact</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="laue-main">
+    <header class="page-header">
+      <h1>Brillouin zone viewer</h1>
+      <p class="lead">Generate the first Brillouin zone and its high-symmetry path from a CIF or lattice parameters.</p>
+      <p class="tool-disclaimer">
+        <strong>Disclaimer:</strong> These tools are experimental and may still have bugs/errors.
+        If you spot one, please <a href="../index.html#contact">tell me</a>!
+      </p>
+    </header>
+
+    <div class="laue-layout bz-layout">
+      <aside class="laue-tools-scroll tool-panel tool-panel-wide crystal-settings-panel bz-settings" aria-label="Settings">
+        <div class="crystal-panel-header"><h2>Settings</h2></div>
+
+        <section class="tool-section">
+          <details class="tool-collapsible" open>
+            <summary class="tool-collapsible-summary">Lattice</summary>
+            <div class="tool-collapsible-body">
+              <form id="bz-lattice-form">
+                <div class="bz-import">
+                  <input id="bz-cif" type="file" accept=".cif,chemical/x-cif,text/plain" hidden />
+                  <button type="button" id="bz-load-cif" class="button secondary">Load CIF…</button>
+                  <div class="tool-field">
+                    <label for="bz-example">Example</label>
+                    <select id="bz-example">
+                      <option value="">Custom lattice</option>
+                      <option value="silicon" selected>Silicon</option>
+                      <option value="cubic">Simple cubic</option>
+                      <option value="iron">BCC iron</option>
+                      <option value="hexagonal">Hexagonal</option>
+                      <option value="tetragonal">Body-centered tetragonal</option>
+                      <option value="monoclinic">Base-centered monoclinic</option>
+                      <option value="triclinic">Triclinic</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="tool-grid crystal-lattice-grid crystal-form-grid">
+                  <div class="tool-field"><label for="bz-a">a (Å)</label><input id="bz-a" type="number" step="any" required value="5.431" /></div>
+                  <div class="tool-field"><label for="bz-b">b (Å)</label><input id="bz-b" type="number" step="any" required value="5.431" /></div>
+                  <div class="tool-field"><label for="bz-c">c (Å)</label><input id="bz-c" type="number" step="any" required value="5.431" /></div>
+                  <div class="tool-field"><label for="bz-alpha">α (°)</label><input id="bz-alpha" type="number" step="any" required value="90" /></div>
+                  <div class="tool-field"><label for="bz-beta">β (°)</label><input id="bz-beta" type="number" step="any" required value="90" /></div>
+                  <div class="tool-field"><label for="bz-gamma">γ (°)</label><input id="bz-gamma" type="number" step="any" required value="90" /></div>
+                </div>
+                <div class="tool-grid crystal-form-grid bz-two-columns">
+                  <div class="tool-field">
+                    <label for="bz-spacegroup">Space group <span class="bz-optional">(optional)</span></label>
+                    <input id="bz-spacegroup" type="text" value="Fd-3m" placeholder="Symbol or number" />
+                  </div>
+                  <div class="tool-field">
+                    <label for="bz-centering">Centering</label>
+                    <select id="bz-centering">
+                      <option value="auto">Auto</option>
+                      <option value="P">P · Primitive</option>
+                      <option value="I">I · Body</option>
+                      <option value="F">F · Face</option>
+                      <option value="A">A · Base</option>
+                      <option value="B">B · Base</option>
+                      <option value="C">C · Base</option>
+                      <option value="R">R · Rhombohedral in hexagonal axes</option>
+                    </select>
+                  </div>
+                </div>
+                <button type="submit" class="button secondary bz-apply">Apply lattice</button>
+                <p id="bz-lattice-status" class="bz-status" role="status" aria-live="polite">Loading symmetry engine…</p>
+              </form>
+            </div>
+          </details>
+        </section>
+
+        <section class="tool-section">
+          <details class="tool-collapsible" open>
+            <summary class="tool-collapsible-summary">High-symmetry path</summary>
+            <div class="tool-collapsible-body">
+              <div class="tool-field">
+                <label for="bz-convention">Path convention</label>
+                <select id="bz-convention">
+                  <option value="hpkot">Hinuma (HPKOT / SeeK-path)</option>
+                  <option value="sc">Setyawan–Curtarolo (ASE)</option>
+                  <option value="custom">Custom path</option>
+                </select>
+              </div>
+              <form id="bz-custom-form" hidden>
+                <div class="tool-grid bz-two-columns">
+                  <div class="tool-field">
+                    <label for="bz-custom-format">Input format</label>
+                    <select id="bz-custom-format">
+                      <option value="named">Point names</option>
+                      <option value="coordinates">Reduced coordinates</option>
+                    </select>
+                  </div>
+                  <div class="tool-field" id="bz-custom-reference-field">
+                    <label for="bz-custom-reference">Reference convention</label>
+                    <select id="bz-custom-reference">
+                      <option value="hpkot">Hinuma</option>
+                      <option value="sc">Setyawan–Curtarolo</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="bz-named-field" class="bz-custom-entry">
+                  <div class="tool-field">
+                    <label for="bz-named-path">Point sequence</label>
+                    <textarea id="bz-named-path" rows="2" spellcheck="false" required aria-describedby="bz-named-help bz-available-points" placeholder="Γ–X–U | K–Γ–L–W–X"></textarea>
+                  </div>
+                  <p id="bz-named-help" class="tool-note">Separate points with dashes and use | to start a new section.</p>
+                  <p id="bz-available-points" class="tool-note bz-available-points"></p>
+                </div>
+                <div id="bz-coordinate-field" class="bz-custom-entry" hidden>
+                  <div class="tool-field">
+                    <label for="bz-custom-path">Labeled k-points</label>
+                    <textarea id="bz-custom-path" rows="6" spellcheck="false" required disabled aria-describedby="bz-custom-help"></textarea>
+                  </div>
+                  <p id="bz-custom-help" class="tool-note">Enter a label and three reduced coordinates per line. A blank line starts a new section.</p>
+                </div>
+                <button type="submit" class="button secondary">Apply path</button>
+              </form>
+              <p id="bz-path-status" class="bz-status" role="status" aria-live="polite"></p>
+              <p id="bz-path-sequence" class="bz-path-sequence" aria-live="polite"></p>
+              <details class="bz-readout">
+                <summary>k-point coordinates</summary>
+                <p class="tool-note">Reduced coordinates in the displayed primitive reciprocal basis.</p>
+                <div class="tool-table-wrap">
+                  <table class="tool-table" aria-label="Reduced coordinates of path points">
+                    <thead><tr><th scope="col">Point</th><th scope="col">k₁</th><th scope="col">k₂</th><th scope="col">k₃</th></tr></thead>
+                    <tbody id="bz-point-table"></tbody>
+                  </table>
+                </div>
+              </details>
+              <details class="bz-readout">
+                <summary>Reciprocal basis vectors</summary>
+                <p class="tool-note">Cartesian components in Å⁻¹, including 2π.</p>
+                <div class="tool-table-wrap">
+                  <table class="tool-table" aria-label="Primitive reciprocal basis vectors">
+                    <thead><tr><th scope="col">Vector</th><th scope="col">x</th><th scope="col">y</th><th scope="col">z</th></tr></thead>
+                    <tbody id="bz-basis-table"></tbody>
+                  </table>
+                </div>
+              </details>
+            </div>
+          </details>
+        </section>
+
+        <section class="tool-section">
+          <details class="tool-collapsible" open>
+            <summary class="tool-collapsible-summary">Display</summary>
+            <div class="tool-collapsible-body">
+              <div class="bz-toggle-grid">
+                <label><input type="checkbox" data-style="showBasis" checked /> Reciprocal vectors</label>
+                <label><input type="checkbox" data-style="showPath" checked /> High-symmetry path</label>
+                <label><input type="checkbox" data-style="showLabels" checked /> Point labels</label>
+                <label><input type="checkbox" data-style="showCompass" /> XYZ compass</label>
+              </div>
+              <div class="tool-grid bz-two-columns bz-projection">
+                <div class="tool-field">
+                  <label for="bz-projection">Projection</label>
+                  <select id="bz-projection" data-style="projection">
+                    <option value="orthographic">Orthographic</option>
+                    <option value="perspective">Perspective</option>
+                  </select>
+                </div>
+                <div class="tool-field">
+                  <label for="bz-compass-size">Compass size (%)</label>
+                  <input id="bz-compass-size" type="number" data-style="compassSize" value="100" min="50" max="200" step="5" disabled />
+                </div>
+              </div>
+              <details class="bz-readout">
+                <summary>Reciprocal vector style</summary>
+                <div class="tool-grid bz-two-columns">
+                  <div class="tool-field">
+                    <label for="bz-vector-mode">Colors</label>
+                    <select id="bz-vector-mode" data-style="basisColorMode">
+                      <option value="single">Single color</option><option value="rgb">Red, green, blue</option>
+                    </select>
+                  </div>
+                  <div class="tool-field"><label for="bz-vector-color">Single color</label><input id="bz-vector-color" type="color" data-style="basisColor" value="#496a9b" /></div>
+                  <div class="tool-field"><label for="bz-vector-thickness">Shaft radius</label><input id="bz-vector-thickness" type="number" data-style="basisThickness" value="0.006" min="0.001" max="0.1" step="0.001" /></div>
+                  <div class="tool-field">
+                    <label for="bz-vector-inside">Inside cell</label>
+                    <select id="bz-vector-inside" data-style="basisInside">
+                      <option value="solid">Solid throughout</option>
+                      <option value="dashed">Dashed inside</option>
+                      <option value="hidden">Start at cell surface</option>
+                    </select>
+                  </div>
+                </div>
+              </details>
+              <details class="bz-readout">
+                <summary>Path and label style</summary>
+                <div class="tool-grid bz-two-columns">
+                  <div class="tool-field"><label for="bz-path-color">Path color</label><input id="bz-path-color" type="color" data-style="pathColor" value="#7a1f1f" /></div>
+                  <div class="tool-field"><label for="bz-path-width">Path width (px)</label><input id="bz-path-width" type="number" data-style="pathWidth" value="4" min="0.5" max="24" step="0.5" /></div>
+                  <div class="tool-field"><label for="bz-point-size">Point size (px)</label><input id="bz-point-size" type="number" data-style="pointSize" value="16" min="0" max="48" step="1" /></div>
+                  <div class="tool-field"><label for="bz-label-size">Label size (px)</label><input id="bz-label-size" type="number" data-style="labelSize" value="18" min="8" max="64" step="1" /></div>
+                </div>
+                <label class="bz-bold"><input type="checkbox" data-style="labelBold" /> Bold labels</label>
+              </details>
+              <details class="bz-readout">
+                <summary>Zone surface and outline</summary>
+                <div class="tool-grid bz-two-columns">
+                  <div class="tool-field"><label for="bz-surface-color">Face color</label><input id="bz-surface-color" type="color" data-style="faceColor" value="#b8c7d9" /></div>
+                  <div class="tool-field"><label for="bz-surface-opacity">Face opacity</label><input id="bz-surface-opacity" type="number" data-style="faceOpacity" value="0.10" min="0" max="1" step="0.05" /></div>
+                  <div class="tool-field"><label for="bz-outline-color">Outline color</label><input id="bz-outline-color" type="color" data-style="outlineColor" value="#202020" /></div>
+                  <div class="tool-field"><label for="bz-outline-width">Outline width (px)</label><input id="bz-outline-width" type="number" data-style="outlineWidth" value="4" min="0" max="18" step="0.5" /></div>
+                </div>
+              </details>
+            </div>
+          </details>
+        </section>
+      </aside>
+
+      <section class="laue-viewer-panel bz-viewer" aria-label="3D Brillouin zone viewer">
+        <div class="bz-viewer-header">
+          <div class="bz-viewer-heading">
+            <h2>First Brillouin zone</h2>
+            <p id="bz-symmetry" class="tool-note">Loading…</p>
+          </div>
+          <div class="bz-figure-actions">
+            <button id="bz-copy" type="button" class="button secondary" disabled>Copy figure</button>
+            <div class="bz-save-group">
+              <select id="bz-image-format" aria-label="Figure file format">
+                <option value="png">PNG</option>
+                <option value="jpeg">JPEG</option>
+              </select>
+              <button id="bz-save" type="button" class="button" disabled>Save figure</button>
+            </div>
+          </div>
+        </div>
+        <div class="bz-stage" id="bz-stage">
+          <canvas id="bz-canvas" tabindex="0" aria-label="Interactive Brillouin zone" aria-describedby="bz-view-help"></canvas>
+          <div id="bz-labels" class="bz-labels" role="group" aria-label="Draggable diagram labels"></div>
+          <div id="bz-empty" class="bz-empty" role="status" hidden></div>
+        </div>
+        <div class="bz-viewer-footer">
+          <p id="bz-view-help" class="tool-note">Drag to rotate, Shift-drag to pan, scroll to zoom. Drag a label to position it. Arrow keys move a focused label or rotate the view.</p>
+          <div class="bz-camera-actions">
+            <button id="bz-zoom-out" type="button" class="button secondary" aria-label="Zoom out">−</button>
+            <button id="bz-zoom-in" type="button" class="button secondary" aria-label="Zoom in">+</button>
+            <button id="bz-reset-view" type="button" class="button secondary">Reset view</button>
+            <button id="bz-reset-labels" type="button" class="button secondary" disabled>Reset labels</button>
+          </div>
+        </div>
+        <p id="bz-output-status" class="bz-status bz-output-status" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+
+    <p class="back-link-panel"><a href="../tools.html">← Back to tools</a></p>
+    <p class="bz-credits">
+      Based on the <a href="https://github.com/pmneves7/nfit/tree/main">nfit</a> Brillouin-zone viewer.
+      Path references <a href="https://doi.org/10.1016/j.commatsci.2016.10.015">Hinuma et al.</a> and
+      <a href="https://doi.org/10.1016/j.commatsci.2010.05.010">Setyawan and Curtarolo</a>.
+      Symmetry analysis by <a href="https://spglib.github.io/spglib/">spglib</a>.
+      <a href="../js/brillouin-zone.LICENSE.txt">Software notices</a>.
+    </p>
+  </main>
+
+  <footer>
+    © <span id="year"></span> Paul M. Neves. All rights reserved.
+  </footer>
+
+  <script src="../js/site.js"></script>
+  <script src="../js/laue-math.js"></script>
+  <script src="../js/space-groups-data.js"></script>
+  <script src="../js/spacegroup-settings-data.js"></script>
+  <script src="../js/spacegroup-engine.js"></script>
+  <script src="../js/crystal-model.js"></script>
+  <script src="../js/cif-parser.js"></script>
+  <script src="../js/vendor/spglibjs/spglibjs.global.js"></script>
+  <script type="module" src="../js/brillouin-zone.mjs"></script>
+</body>
+</html>
