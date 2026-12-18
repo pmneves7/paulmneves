@@ -10,7 +10,7 @@
   <title>Shared crystal viewer | Paul M. Neves</title>
   <link rel="canonical" href="https://paulmneves.com/tools/crystal-viewer-share.html" />
   <link rel="icon" type="image/png" href="../media/favicon.png" />
-  <link rel="stylesheet" href="../css/site.css" />
+  <link rel="stylesheet" href="../css/site.css?v=20261218-3" />
 </head>
 <body class="laue-page crystal-viewer-page crystal-share-page">
   <main class="crystal-share-main">
@@ -21,15 +21,20 @@
       <button type="button" class="laue-mode-btn" id="share-enter-ar">AR</button>
       <span id="share-status" class="crystal-share-status" role="status" aria-live="polite"></span>
     </div>
-    <canvas id="shared-crystal-canvas" aria-label="Shared crystal rendering"></canvas>
+    <div class="crystal-share-canvas-wrap">
+      <canvas id="shared-crystal-canvas" aria-label="Shared crystal rendering"></canvas>
+      <canvas class="crystal-corner-compass" id="shared-crystal-compass" role="img" aria-label="Lattice compass" hidden></canvas>
+      <aside class="crystal-atom-legend" id="shared-crystal-legend" aria-label="Atom legend" hidden></aside>
+    </div>
   </main>
 
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
   <script src="../js/space-groups-data.js"></script>
   <script src="../js/spacegroup-settings-data.js"></script>
   <script src="../js/spacegroup-engine.js"></script>
-  <script src="../js/crystal-model.js?v=20261008-4"></script>
+  <script src="../js/crystal-model.js?v=20261218-3"></script>
+  <script src="../js/crystal-rendering.js?v=20261218-3"></script>
   <script src="../js/crystal-xr.js"></script>
-  <script src="../js/crystal-viewer-share.js"></script>
+  <script src="../js/crystal-viewer-share.js?v=20261218-3"></script>
 </body>
 </html>

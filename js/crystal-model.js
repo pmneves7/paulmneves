@@ -28,6 +28,10 @@
     return decoder.decode(bytes);
   }
 
+  function finiteNumber(value, fallback) {
+    return value != null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : fallback;
+  }
+
   function compactNumber(value, digits) {
     const number = Number(value) || 0;
     return Number(number.toFixed(digits));
@@ -131,8 +135,8 @@
         compactPoint(polyhedron.center),
         (polyhedron.vertices || []).map(compactPoint),
         compactColor(polyhedron.color, "#6b7280"),
-        compactNumber(polyhedron.opacity || 0.32, 4),
-        compactNumber(polyhedron.edgeRadius || 0.027, 4),
+        compactNumber(finiteNumber(polyhedron.opacity, 0.32), 4),
+        compactNumber(finiteNumber(polyhedron.edgeRadius, 0.027), 4),
         compactColor(polyhedron.edgeColor || polyhedron.color, "#374151")
       ]),
       e: (scene.edges || []).map((edge) => [
@@ -167,8 +171,8 @@
         center: expandPoint(polyhedron[0]),
         vertices: (polyhedron[1] || []).map(expandPoint),
         color: expandColor(polyhedron[2], "#6b7280"),
-        opacity: Number(polyhedron[3]) || 0.32,
-        edgeRadius: Number(polyhedron[4]) || 0.027,
+        opacity: finiteNumber(polyhedron[3], 0.32),
+        edgeRadius: finiteNumber(polyhedron[4], 0.027),
         edgeColor: expandColor(polyhedron[5] || polyhedron[2], "#374151")
       })),
       edges: (compact.e || []).map((edge) => ({
@@ -207,7 +211,8 @@
     ["sao", "show-all-outlines", false, "checkbox"],
     ["slv", "show-lattice-vectors", true, "checkbox"],
     ["svl", "show-vector-labels", false, "checkbox"],
-    ["lcp", "lattice-compass-position", "cell", "text"],
+    ["lcp", "lattice-compass-position", "bottom-left", "text"],
+    ["sal", "show-atom-legend", false, "checkbox"],
     ["lst", "lattice-arrow-stem-thickness", 0.08, "number"],
     ["lhw", "lattice-arrow-head-width", 0.25, "number"],
     ["lhl", "lattice-arrow-head-length", 0.4, "number"],
@@ -322,8 +327,8 @@
     const insideBoundary = rule.boundaryMode === "inside";
     const faceColor = rule.faceColor || rule.color || "#6b7280";
     const edgeColor = rule.edgeColor || rule.color || "#374151";
-    const faceOpacity = Math.max(0, Math.min(1, Number(rule.faceOpacity) || 0.32));
-    const edgeThickness = Math.max(0.001, Number(rule.edgeThickness) || 0.06);
+    const faceOpacity = Math.max(0, Math.min(1, finiteNumber(rule.faceOpacity, 0.32)));
+    const edgeThickness = Math.max(0, finiteNumber(rule.edgeThickness, 0.06));
     const row = [
       rule.selectorA || "",
       rule.selectorB || "",
@@ -359,7 +364,7 @@
       faceColor: row[7] ? expandColor(row[7], "#6b7280") : (row[5] ? expandColor(row[5], "#6b7280") : "#6b7280"),
       faceOpacity: row[8] == null ? 0.32 : Math.max(0, Math.min(1, Number(row[8]) || 0)),
       edgeColor: row[9] ? expandColor(row[9], "#374151") : (row[5] ? expandColor(row[5], "#6b7280") : "#374151"),
-      edgeThickness: Math.max(0.001, Number(row[10]) || 0.06)
+      edgeThickness: Math.max(0, finiteNumber(row[10], 0.06))
     };
   }
 
@@ -526,6 +531,18 @@
 
   function boolControl(controls, id, fallback) {
     return controls && Object.prototype.hasOwnProperty.call(controls, id) ? !!controls[id] : fallback;
+  }
+
+  function compassSettings(controls) {
+    return {
+      visible: boolControl(controls, "show-lattice-vectors", true),
+      position: textControl(controls, "lattice-compass-position", "bottom-left"),
+      labels: boolControl(controls, "show-vector-labels", false),
+      stemThickness: numberControl(controls, "lattice-arrow-stem-thickness", 0.08),
+      headWidth: numberControl(controls, "lattice-arrow-head-width", 0.25),
+      headLength: numberControl(controls, "lattice-arrow-head-length", 0.4),
+      fontSize: numberControl(controls, "lattice-label-font-size", 32)
+    };
   }
 
   function sanitizeElement(value) {
@@ -756,7 +773,7 @@
   }
 
   function ruleFaceOpacity(rule) {
-    return Math.max(0, Math.min(1, Number(rule && rule.faceOpacity) || 0.32));
+    return Math.max(0, Math.min(1, finiteNumber(rule?.faceOpacity, 0.32)));
   }
 
   function ruleEdgeColor(rule) {
@@ -765,39 +782,45 @@
 
   function ruleEdgeRadius(rule) {
     if (rule && rule.edgeThickness != null) {
-      return Math.max(0.001, Number(rule.edgeThickness) || 0.06) * 0.5;
+      return Math.max(0, finiteNumber(rule.edgeThickness, 0.06)) * 0.5;
     }
     return Math.max(0.002, Math.max(0.01, Number(rule && rule.thickness) || 0.15) * 0.18);
+  }
+
+  function coordinationPolyhedra(rule, allAtoms) {
+    const centers = allAtoms.filter((atom) => atom.inBoundary);
+    const candidates = (rule.boundaryMode === "inside" ? centers : allAtoms)
+      .filter((atom) => selectorMatches(atom, rule.selectorB));
+    const polyhedra = [];
+    centers.forEach((center) => {
+      if (!selectorMatches(center, rule.selectorA)) return;
+      const origin = pointArray(center.pos);
+      const seen = new Set();
+      const vertices = candidates.filter((candidate) => {
+        const point = pointArray(candidate.pos);
+        const separation = lengthVec(subVec(point, origin));
+        if (separation <= 1e-6 || separation > Number(rule.cutoff || 0)) return false;
+        const key = point.map((value) => value.toFixed(6)).join("|");
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const topology = polyhedronTopology(vertices.map((vertex) => vertex.pos));
+      if (topology) polyhedra.push({ type: "polyhedron", center, vertices, topology, rule });
+    });
+    return polyhedra;
   }
 
   function recipeBonds(recipe, atoms, allAtoms = atoms) {
     const bonds = [];
     const itemKey = (item) => [item.atom.label, item.shift.i, item.shift.j, item.shift.k].join("|");
     const atomKeys = new Set(atoms.map(itemKey));
-    const uniqueVertices = (items) => {
-      const seen = new Set();
-      return items.filter((item) => {
-        const point = pointArray(item.pos);
-        const key = point.map((value) => value.toFixed(6)).join("|");
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    };
     (recipe.bondRules || []).forEach((rule) => {
-      const candidateAtoms = rule.boundaryMode === "inside" ? atoms : allAtoms;
       if (rule.style === "polyhedra") {
-        atoms.forEach((center) => {
-          if (!selectorMatches(center, rule.selectorA)) return;
-          const vertices = uniqueVertices(candidateAtoms.filter((candidate) => {
-            if (candidate === center || !selectorMatches(candidate, rule.selectorB)) return false;
-            const separation = lengthVec(subVec(pointArray(center.pos), pointArray(candidate.pos)));
-            return separation > 1e-6 && separation <= Number(rule.cutoff || 0);
-          }));
-          if (vertices.length >= 3) bonds.push({ type: "polyhedron", center, vertices, rule });
-        });
+        bonds.push(...coordinationPolyhedra(rule, allAtoms));
         return;
       }
+      const candidateAtoms = rule.boundaryMode === "inside" ? atoms : allAtoms;
       const seenPairs = new Set();
       const visibleCandidates = candidateAtoms.filter((item) => item.style && item.style.visible);
       for (let i = 0; i < atoms.length; i += 1) {
@@ -841,38 +864,106 @@
     return [...byKey.values()];
   }
 
-  function polyhedronFaces(points, center) {
-    const faces = [];
-    const seen = new Set();
-    const eps = 1e-6;
-    for (let i = 0; i < points.length - 2; i += 1) {
-      for (let j = i + 1; j < points.length - 1; j += 1) {
-        for (let k = j + 1; k < points.length; k += 1) {
-          const ab = subVec(points[j], points[i]);
-          const ac = subVec(points[k], points[i]);
-          const normal = crossVec(ab, ac);
-          if (lengthVec(normal) < eps) continue;
-          let positive = false;
-          let negative = false;
-          for (let n = 0; n < points.length; n += 1) {
-            if (n === i || n === j || n === k) continue;
-            const side = dotVec(normal, subVec(points[n], points[i]));
-            if (side > eps) positive = true;
-            if (side < -eps) negative = true;
-            if (positive && negative) break;
-          }
-          if (positive && negative) continue;
-          let face = [i, j, k];
-          const centroid = mulVec(addVec(addVec(points[i], points[j]), points[k]), 1 / 3);
-          if (dotVec(normal, subVec(centroid, center)) < 0) face = [i, k, j];
-          const key = face.slice().sort((a, b) => a - b).join("|");
-          if (seen.has(key)) continue;
-          seen.add(key);
-          faces.push(face);
+  function planarHull(points, axis, normal, epsilon) {
+    const vertical = crossVec(normal, axis);
+    const sorted = points.map((point, index) => ({
+      x: dotVec(point, axis), y: dotVec(point, vertical), index
+    })).sort((a, b) => a.x - b.x || a.y - b.y);
+    const chain = (ordered) => {
+      const result = [];
+      ordered.forEach((point) => {
+        while (result.length >= 2) {
+          const a = result[result.length - 2];
+          const b = result[result.length - 1];
+          const turn = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+          if (turn > epsilon * Math.hypot(b.x - a.x, b.y - a.y)) break;
+          result.pop();
         }
-      }
-    }
-    return faces;
+        result.push(point);
+      });
+      return result.slice(0, -1);
+    };
+    const polygon = [...chain(sorted), ...chain(sorted.reverse())].map((point) => point.index);
+    return {
+      planar: true,
+      triangles: polygon.slice(2).map((index, i) => [polygon[0], polygon[i + 1], index]),
+      edges: polygon.map((index, i) => [index, polygon[(i + 1) % polygon.length]])
+    };
+  }
+
+  function polyhedronTopology(vertices) {
+    if (vertices.length < 3) return null;
+    const origin = pointArray(vertices[0]);
+    const relative = vertices.map((point) => subVec(pointArray(point), origin));
+    const farthest = (measure, points) => {
+      let index = 0;
+      let distance = 0;
+      points.forEach((point, i) => {
+        const value = measure(point);
+        if (value > distance) {
+          index = i;
+          distance = value;
+        }
+      });
+      return { index, distance };
+    };
+    const second = farthest(lengthVec, relative);
+    if (!second.distance) return null;
+    const epsilon = 1e-7;
+    const points = relative.map((point) => mulVec(point, 1 / second.distance));
+    const axis = points[second.index];
+    const third = farthest((point) => lengthVec(crossVec(axis, point)), points);
+    if (third.distance <= epsilon) return null;
+    const normal = normalizeVec(crossVec(axis, points[third.index]));
+    const fourth = farthest((point) => Math.abs(dotVec(normal, point)), points);
+    if (fourth.distance <= epsilon) return planarHull(points, axis, normal, epsilon);
+
+    // Every final face points away from this interior point of the seed tetrahedron.
+    const seed = [0, second.index, third.index, fourth.index];
+    const interior = mulVec(seed.reduce((sum, index) => addVec(sum, points[index]), [0, 0, 0]), 0.25);
+    const makeFace = (a, b, c) => {
+      const ab = subVec(points[b], points[a]);
+      const ac = subVec(points[c], points[a]);
+      const perpendicular = normalizeVec(crossVec(ab, ac));
+      return dotVec(perpendicular, subVec(interior, points[a])) > 0 ?
+        { indices: [a, c, b], normal: mulVec(perpendicular, -1) } :
+        { indices: [a, b, c], normal: perpendicular };
+    };
+    const faceEdges = ({ indices: [a, b, c] }) => [[a, b], [b, c], [c, a]];
+    const edgeKey = ([a, b]) => a < b ? `${a}|${b}` : `${b}|${a}`;
+    const [a, b, c, d] = seed;
+    let faces = [makeFace(a, b, c), makeFace(a, b, d), makeFace(a, c, d), makeFace(b, c, d)];
+    points.forEach((point, index) => {
+      if (seed.includes(index)) return;
+      const horizon = new Map();
+      faces = faces.filter((face) => {
+        if (dotVec(face.normal, subVec(point, points[face.indices[0]])) <= epsilon) return true;
+        faceEdges(face).forEach((edge) => {
+          const key = edgeKey(edge);
+          if (horizon.has(key)) horizon.delete(key);
+          else horizon.set(key, edge);
+        });
+        return false;
+      });
+      horizon.forEach(([start, end]) => faces.push(makeFace(start, end, index)));
+    });
+
+    // Coplanar triangles share a face. Only keep edges where the face normal changes.
+    const edgeFaces = new Map();
+    const edges = [];
+    faces.forEach((face) => {
+      faceEdges(face).forEach((edge) => {
+        const key = edgeKey(edge);
+        const previous = edgeFaces.get(key);
+        if (!previous) edgeFaces.set(key, { edge, normal: face.normal });
+        else {
+          if (dotVec(previous.normal, face.normal) < 1 - epsilon) edges.push(edge);
+          edgeFaces.delete(key);
+        }
+      });
+    });
+    edgeFaces.forEach(({ edge }) => edges.push(edge));
+    return { planar: false, triangles: faces.map((face) => face.indices), edges };
   }
 
   function cellCorners(vectors, cell) {
@@ -956,13 +1047,21 @@
     const outlineCells = boolControl(controls, "show-cell-outline", true) ?
       (boolControl(controls, "show-all-outlines", false) ? unitCellsWithinBoundaries(ranges) : [{ aMin: 0, aMax: 1, bMin: 0, bMax: 1, cMin: 0, cMax: 1 }]) :
       [];
+    const lightingMode = textControl(controls, "atom-lighting-mode", "realistic");
     const scene = {
       name: (recipe.lastImportName || "crystal").replace(/\.cif$/i, ""),
       background: textControl(controls, "background-color", "#ffffff"),
+      showAtomLegend: boolControl(controls, "show-atom-legend", false),
+      compass: {
+        ...compassSettings(controls),
+        vectors: Object.fromEntries(Object.entries(vectors).map(([axis, vector]) => [axis, objectPoint(vector)]))
+      },
       material: {
         roughness: numberControl(controls, "material-roughness", 0.9),
+        specular: numberControl(controls, "material-specular", 0.15),
         metallic: 0,
-        unlit: textControl(controls, "atom-lighting-mode", "realistic") === "cartoon"
+        mode: lightingMode,
+        unlit: lightingMode !== "realistic"
       },
       lighting: {
         intensity: numberControl(controls, "light-intensity", 2),
@@ -1005,6 +1104,22 @@
       const trimmed = trimmedBondEndpoints(bond.a, bond.b, radiusScale);
       if (!trimmed) return;
       const radius = Math.max(0.005, Math.max(0.01, Number(bond.rule.thickness) || 0.15) * 0.5);
+      if (lightingMode === "cartoon") {
+        const split = bond.rule.style === "split";
+        scene.bonds.push({
+          ...trimmed,
+          radius,
+          colorA: split ? bond.a.style.color : bond.rule.color,
+          colorB: split ? bond.b.style.color : bond.rule.color,
+          cartoon: {
+            start: objectPoint(bond.a.pos),
+            end: objectPoint(bond.b.pos),
+            radiusA: exportAtomRadius(bond.a, radiusScale),
+            radiusB: exportAtomRadius(bond.b, radiusScale)
+          }
+        });
+        return;
+      }
       if (bond.rule.style === "split") {
         const mid = objectPoint(mulVec(addVec(pointArray(trimmed.a), pointArray(trimmed.b)), 0.5));
         scene.bonds.push({ a: trimmed.a, b: mid, colorA: bond.a.style.color, colorB: bond.a.style.color, radius });
@@ -1256,36 +1371,27 @@
   }
 
   function addSolidPolyhedron(groups, polyhedron, fit, options) {
-    const vertices = (polyhedron.vertices || []).map((vertex) => transformPoint(vertex, fit));
-    if (vertices.length < 3) return;
-    const center = transformPoint(polyhedron.center, fit);
-    const faces = polyhedronFaces(vertices, center);
-    if (!faces.length) return;
-    const faceColor = exportColor(hexToRgb(polyhedron.color || "#6b7280"), options);
-    faceColor[3] = Math.max(0.05, Math.min(1, Number(polyhedron.opacity) || 0.32));
-    const mesh = solidGroup(groups, faceColor, options, "polyhedron");
-    faces.forEach((face) => {
-      const a = vertices[face[0]];
-      const b = vertices[face[1]];
-      const c = vertices[face[2]];
-      const normal = normalizeVec(crossVec(subVec(b, a), subVec(c, a)));
-      const ia = pushSolidVertex(mesh, a, normal);
-      const ib = pushSolidVertex(mesh, b, normal);
-      const ic = pushSolidVertex(mesh, c, normal);
-      mesh.indices.push(ia, ib, ic);
-    });
-
-    const edgeColor = exportColor(hexToRgb(polyhedron.edgeColor || polyhedron.color || "#374151"), options);
-    const edgeRadius = Math.max(0.001, (Number(polyhedron.edgeRadius) || 0.027) * fit.scale);
-    const edgeKeys = new Set();
-    faces.forEach((face) => {
-      [[face[0], face[1]], [face[1], face[2]], [face[2], face[0]]].forEach(([a, b]) => {
-        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-        if (edgeKeys.has(key)) return;
-        edgeKeys.add(key);
-        addSolidCylinder(solidGroup(groups, edgeColor, options, "polyhedron-edge"), vertices[a], vertices[b], edgeRadius, 10);
+    const source = polyhedron.vertices || [];
+    const topology = polyhedronTopology(source);
+    if (!topology) return;
+    const vertices = source.map((vertex) => transformPoint(vertex, fit));
+    const opacity = Math.max(0, Math.min(1, finiteNumber(polyhedron.opacity, 0.32)));
+    if (opacity > 0) {
+      const color = exportColor(hexToRgb(polyhedron.color || "#6b7280"), options);
+      color[3] = opacity;
+      const mesh = solidGroup(groups, color, options, "polyhedron");
+      topology.triangles.forEach(([a, b, c]) => {
+        const normal = normalizeVec(crossVec(subVec(vertices[b], vertices[a]), subVec(vertices[c], vertices[a])));
+        mesh.indices.push(...[a, b, c].map((index) => pushSolidVertex(mesh, vertices[index], normal)));
       });
-    });
+    }
+
+    const edgeRadius = finiteNumber(polyhedron.edgeRadius, 0.027) * fit.scale;
+    if (edgeRadius > 0) {
+      const color = exportColor(hexToRgb(polyhedron.edgeColor || polyhedron.color || "#374151"), options);
+      const mesh = solidGroup(groups, color, options, "polyhedron-edge");
+      topology.edges.forEach(([a, b]) => addSolidCylinder(mesh, vertices[a], vertices[b], edgeRadius, 10));
+    }
   }
 
   function exportMaterial(scene) {
@@ -1795,6 +1901,9 @@
 
   global.CrystalModel = {
     cameraRelativeLightDirection,
+    compassSettings,
+    coordinationPolyhedra,
+    polyhedronTopology,
     createGlb,
     createObj,
     createStl,

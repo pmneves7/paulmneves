@@ -245,3 +245,62 @@ test('viewer and model use the diamond origin and retain independent sites and e
   f.s.V.state.atoms=[{label:'Si1',element:'Si',fractX:.17,fractY:.23,fractZ:.37,occupancy:1}];
   f.s.V.state.symmetryOperations=['x,y,z'];assert.equal(f.s.V.generatedAtomSites().length,1);
 });
+
+test('cartoon share recipes retain sphere contacts and a continuous split-color bond', () => {
+  const { s: { CrystalModel: model } } = fixture('js/crystal-model.js');
+  const recipe = {
+    controls: {
+      'crystal-a': 10, 'crystal-b': 10, 'crystal-c': 10,
+      'crystal-spacegroup': 'P 1', 'atom-lighting-mode': 'cartoon'
+    },
+    atoms: [
+      { label: 'Si1', element: 'Si', fractX: 0.25, fractY: 0.5, fractZ: 0.5, occupancy: 1 },
+      { label: 'O1', element: 'O', fractX: 0.45, fractY: 0.5, fractZ: 0.5, occupancy: 1 }
+    ],
+    elementStyles: {
+      Si: { color: '#f0c8a0', radius: 1.1 },
+      O: { color: '#ff0000', radius: 0.6 }
+    },
+    bondRules: [{ selectorA: 'site:Si1', selectorB: 'site:O1', cutoff: 2.1, style: 'split' }]
+  };
+  const scene = model.sceneFromShareToken(model.recipeToShareToken(recipe));
+  assert.equal(scene.bonds.length, 1);
+  const [bond] = scene.bonds;
+  assert.equal(bond.colorA, scene.atoms.find((atom) => atom.pos.x === bond.cartoon.start.x).color);
+  assert.equal(bond.colorB, scene.atoms.find((atom) => atom.pos.x === bond.cartoon.end.x).color);
+  assert.equal(bond.cartoon.radiusA, scene.atoms.find((atom) => atom.color === bond.colorA).radius);
+  assert.equal(bond.cartoon.radiusB, scene.atoms.find((atom) => atom.color === bond.colorB).radius);
+  close(Math.abs(bond.cartoon.start.x - bond.cartoon.end.x), 2);
+  close(Math.abs(bond.a.x - bond.b.x), 2 - 0.85 * (bond.cartoon.radiusA + bond.cartoon.radiusB));
+});
+
+test('shared crystal overlays start with a corner compass and restore explicit settings', () => {
+  const { s: { CrystalModel: model } } = fixture('js/crystal-model.js');
+  const recipe = {
+    atoms: [{ label: 'Si1', element: 'Si', fractX: 0.25, fractY: 0.25, fractZ: 0.25, occupancy: 1 }],
+    controls: { 'crystal-spacegroup': 'P 1', 'crystal-a': 4, 'crystal-b': 5, 'crystal-c': 6 }
+  };
+  const defaultScene = model.sceneFromShareToken(model.recipeToShareToken(recipe));
+  assert.equal(defaultScene.compass.position, 'bottom-left');
+  assert.equal(defaultScene.compass.visible, true);
+  assert.equal(defaultScene.showAtomLegend, false);
+  close(defaultScene.compass.vectors.a.x, 4);
+  close(defaultScene.compass.vectors.b.y, 5);
+  close(defaultScene.compass.vectors.c.z, 6);
+
+  Object.assign(recipe.controls, {
+    'lattice-compass-position': 'cell',
+    'show-lattice-vectors': false,
+    'show-vector-labels': true,
+    'show-atom-legend': true
+  });
+  const token = model.recipeToShareToken(recipe);
+  const restored = model.recipeFromShareToken(token);
+  assert.equal(restored.controls['lattice-compass-position'], 'cell');
+  assert.equal(restored.controls['show-atom-legend'], true);
+  const scene = model.sceneFromShareToken(token);
+  assert.equal(scene.compass.position, 'cell');
+  assert.equal(scene.compass.visible, false);
+  assert.equal(scene.compass.labels, true);
+  assert.equal(scene.showAtomLegend, true);
+});

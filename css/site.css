@@ -3391,16 +3391,79 @@ body.laue-page.laue-nav-hidden .laue-viewer-panel {
 }
 
 /* Crystal unit cell viewer */
-.crystal-viewer-page .tool-collapsible-body {
-  padding-top: 0.1rem;
+.crystal-settings-panel {
+  container-type: inline-size;
+}
+
+.crystal-settings-panel .tool-section {
+  margin-bottom: 0.75rem;
+}
+
+.crystal-settings-panel .tool-collapsible-body {
+  padding: 0.75rem 0.85rem;
+}
+
+.crystal-settings-panel .tool-collapsible-body > .tool-note:first-child {
+  margin: 0 0 0.65rem;
+}
+
+.crystal-settings-panel .tool-grid {
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.55rem 0.7rem;
+}
+
+.crystal-settings-panel .tool-field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.crystal-settings-panel [hidden] {
+  display: none;
+}
+
+.crystal-settings-panel .tool-field label {
+  margin-bottom: 0.25rem;
+}
+
+.crystal-settings-panel .tool-field input,
+.crystal-settings-panel .tool-field select {
+  height: 2.2rem;
+  padding: 0.3rem 0.45rem;
+}
+
+.crystal-settings-panel .tool-cif-status:empty,
+.crystal-rule-list:empty {
+  display: none;
 }
 
 .crystal-form-grid {
-  margin-top: 1rem;
+  margin-top: 0.65rem;
 }
 
-.crystal-boundary-grid {
+.crystal-settings-panel .crystal-boundary-grid,
+.crystal-settings-panel .crystal-lattice-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.crystal-settings-panel .cell-metrics {
+  margin-top: 0.65rem;
+  padding: 0.45rem 0.6rem;
+}
+
+.crystal-settings-panel .laue-subheading {
+  margin: 0.65rem 0 0.35rem;
+}
+
+.crystal-option-body {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.65rem;
+}
+
+.crystal-option-body > .tool-grid,
+.crystal-option-body > .laue-check-row {
+  margin: 0;
 }
 
 .crystal-wide-field {
@@ -3590,11 +3653,6 @@ body.laue-page.laue-nav-hidden .crystal-panel-restore {
   padding-right: 0.25rem;
 }
 
-.crystal-radius-controls {
-  grid-template-columns: minmax(150px, 220px) minmax(180px, 240px) minmax(130px, 180px);
-  max-width: 680px;
-}
-
 .crystal-element-style {
   background: var(--card);
   border: 1px solid var(--border);
@@ -3631,8 +3689,7 @@ body.laue-page.laue-nav-hidden .crystal-panel-restore {
   padding: 0 0.65rem 0.65rem;
 }
 
-.crystal-style-row,
-.crystal-rule-row {
+.crystal-style-row {
   align-items: center;
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(217, 222, 229, 0.8);
@@ -3700,29 +3757,41 @@ body.laue-page.laue-nav-hidden .crystal-panel-restore {
   margin: 0.1rem 0 0.4rem;
 }
 
-.crystal-rule-row {
-  align-items: end;
-  grid-template-columns: repeat(2, minmax(130px, 1fr));
+.crystal-rule-body {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.65rem;
 }
 
-.crystal-rule-row .tool-field {
-  margin-bottom: 0;
+.crystal-draw-options {
+  border-top: 1px solid var(--border);
 }
 
-.crystal-rule-row input,
-.crystal-rule-row select {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  color: var(--text);
-  font: inherit;
-  height: 2.2rem;
-  padding: 0.35rem 0.45rem;
-  width: 100%;
+.crystal-draw-options > summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding-top: 0.55rem;
 }
 
-.crystal-rule-remove {
-  align-self: end;
+.crystal-draw-options > .tool-grid {
+  padding-top: 0.55rem;
+}
+
+.crystal-rule-body .crystal-polyhedron-note {
+  margin: 0;
+}
+
+.crystal-bond-count {
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.crystal-rule-actions {
+  padding: 0 0.65rem 0.65rem;
+}
+
+#bond-clear {
+  margin-top: 0.65rem;
 }
 
 .crystal-viewer-panel {
@@ -3787,6 +3856,52 @@ body.laue-page.laue-nav-hidden .crystal-panel-restore {
   min-height: 0;
   overflow: hidden;
   position: relative;
+}
+
+.crystal-corner-compass {
+  bottom: 0;
+  height: 112px;
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  width: 112px;
+}
+
+.crystal-legend-toggle {
+  margin-top: 0.65rem;
+}
+
+.crystal-atom-legend {
+  background: #fff;
+  border: 1px solid #000;
+  box-sizing: border-box;
+  color: #111;
+  font-size: 0.9rem;
+  max-height: calc(100% - 1.5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.3rem 0.6rem;
+  position: absolute;
+  right: 0.75rem;
+  top: 0.75rem;
+}
+
+.crystal-atom-legend ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.crystal-atom-legend li {
+  align-items: center;
+  display: flex;
+  gap: 0.35rem;
+}
+
+.crystal-atom-legend canvas {
+  display: block;
+  height: 28px;
+  width: 28px;
 }
 
 .crystal-console-splitter {
@@ -3903,11 +4018,16 @@ body.laue-page.laue-nav-hidden .crystal-panel-restore {
   margin-left: 0.35rem;
 }
 
+.crystal-share-canvas-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+
 #shared-crystal-canvas {
   cursor: grab;
   display: block;
-  flex: 1 1 auto;
-  min-height: 0;
+  height: 100%;
   touch-action: none;
   width: 100%;
 }
@@ -3929,11 +4049,14 @@ body.laue-page.laue-nav-hidden .crystal-panel-restore {
     top: 0;
   }
 
-  #shared-crystal-canvas {
+  .crystal-share-canvas-wrap {
     flex: 0 0 auto;
     height: 78vh;
     height: 78dvh;
     min-height: 420px;
+  }
+
+  #shared-crystal-canvas {
     touch-action: pan-y;
   }
 }
@@ -3985,14 +4108,12 @@ body.laue-page.laue-nav-hidden .crystal-panel-restore {
   .crystal-tool-divider {
     display: none;
   }
+}
 
-  .crystal-boundary-grid {
-    grid-template-columns: 1fr;
-  }
-
+@container (max-width: 29rem) {
   .crystal-style-row,
   .crystal-atom-override-row {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .crystal-style-name {

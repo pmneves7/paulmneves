@@ -117,9 +117,7 @@
     ambientLight: null,
     directionalLight: null,
     lightTarget: null,
-    compassGroup: null,
-    compassVectors: null,
-    compassFit: null,
+    compass: null,
     activeProjection: "",
     canvas: null,
     xrSession: null
@@ -128,6 +126,10 @@
 
   function $(id) {
     return document.getElementById(id);
+  }
+
+  function numOr(value, fallback) {
+    return value != null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : fallback;
   }
 
   function num(id, fallback) {
@@ -878,42 +880,44 @@
   function renderAtomDropdowns() {
     ["bond-atom-a", "bond-atom-b"].forEach((id) => {
       const select = $(id);
-      if (!select) return;
-      const previous = select.value;
-      select.innerHTML = "";
-      const elementGroup = document.createElement("optgroup");
-      elementGroup.label = "Elements";
-      uniqueElements().forEach((element) => {
-        const option = document.createElement("option");
-        option.value = `element:${element}`;
-        option.textContent = `${element} (all sites)`;
-        elementGroup.appendChild(option);
-      });
-      select.appendChild(elementGroup);
-
-      const siteGroup = document.createElement("optgroup");
-      siteGroup.label = "Individual atom sites";
-      generatedAtomSites().forEach((atom) => {
-        const option = document.createElement("option");
-        option.value = `site:${atom.label}`;
-        option.textContent = atomOptionLabel(atom);
-        siteGroup.appendChild(option);
-      });
-      select.appendChild(siteGroup);
-      if ([...select.options].some((option) => option.value === previous)) select.value = previous;
+      if (select) renderBondSelectorOptions(select, select.value);
     });
   }
 
-  function updateBondRule(index, field, value) {
-    const rule = state.bondRules[index];
-    if (!rule) return;
-    if (field === "cutoff") rule.cutoff = Math.max(0, Number(value) || 0);
-    else if (field === "thickness") rule.thickness = Math.max(0.01, Number(value) || rule.thickness);
-    else if (field === "faceOpacity") rule.faceOpacity = Math.max(0, Math.min(1, Number(value) || 0));
-    else if (field === "edgeThickness") rule.edgeThickness = Math.max(0.001, Number(value) || rule.edgeThickness || 0.06);
-    else if (field === "boundaryMode") rule.boundaryMode = value === "inside" ? "inside" : "search";
+  const bondFields = {
+    "bond-atom-a": "selectorA",
+    "bond-atom-b": "selectorB",
+    "bond-cutoff": "cutoff",
+    "bond-boundary-mode": "boundaryMode",
+    "bond-style": "style",
+    "bond-thickness": "thickness",
+    "bond-color": "color",
+    "poly-face-color": "faceColor",
+    "poly-face-opacity": "faceOpacity",
+    "poly-edge-color": "edgeColor",
+    "poly-edge-thickness": "edgeThickness"
+  };
+  const bondRuleCards = new WeakMap();
+
+  function updateBondRule(rule, field, value) {
+    if (field === "cutoff") rule.cutoff = Math.max(0, Number(value));
+    else if (field === "thickness") rule.thickness = Math.max(0.01, Number(value));
+    else if (field === "faceOpacity") rule.faceOpacity = Math.max(0, Math.min(1, Number(value)));
+    else if (field === "edgeThickness") rule.edgeThickness = Math.max(0, Number(value));
     else rule[field] = value;
-    render();
+  }
+
+  function updateBondStyleFields(container, style) {
+    container.querySelectorAll("[data-bond-style]").forEach((field) => {
+      field.hidden = !field.dataset.bondStyle.split(" ").includes(style);
+    });
+  }
+
+  function updateMaterialFields() {
+    const realistic = text("atom-lighting-mode", "realistic") === "realistic";
+    document.querySelectorAll("[data-realistic-material]").forEach((field) => {
+      field.hidden = !realistic;
+    });
   }
 
   function normalizeBondRule(rule) {
@@ -926,9 +930,9 @@
       boundaryMode: rule && rule.boundaryMode === "inside" ? "inside" : "search",
       color: rule && rule.color || "#6b7280",
       faceColor: rule && rule.faceColor || rule && rule.color || "#6b7280",
-      faceOpacity: Math.max(0, Math.min(1, Number(rule && rule.faceOpacity) || 0.32)),
+      faceOpacity: Math.max(0, Math.min(1, numOr(rule?.faceOpacity, 0.32))),
       edgeColor: rule && rule.edgeColor || rule && rule.color || "#374151",
-      edgeThickness: Math.max(0.001, Number(rule && rule.edgeThickness) || 0.06)
+      edgeThickness: Math.max(0, numOr(rule?.edgeThickness, 0.06))
     };
   }
 
@@ -937,7 +941,7 @@
   }
 
   function polyFaceOpacity(rule) {
-    return Math.max(0, Math.min(1, Number(rule && rule.faceOpacity) || 0.32));
+    return Math.max(0, Math.min(1, numOr(rule?.faceOpacity, 0.32)));
   }
 
   function polyEdgeColor(rule) {
@@ -946,92 +950,101 @@
 
   function polyEdgeRadius(rule) {
     if (rule && rule.edgeThickness != null) {
-      return Math.max(0.001, Number(rule.edgeThickness) || 0.06) * 0.5;
+      return Math.max(0, numOr(rule.edgeThickness, 0.06)) * 0.5;
     }
     return Math.max(0.002, Math.max(0.01, Number(rule && rule.thickness) || 0.15) * 0.18);
   }
 
-  function renderBondRules() {
+  function renderBondRules(newRule) {
     const list = $("bond-rule-list");
     if (!list) return;
-    list.innerHTML = "";
+    list.replaceChildren();
+    $("bond-clear").hidden = !state.bondRules.length;
     state.bondRules.forEach((rule, index) => {
-      const row = document.createElement("div");
-      row.className = "crystal-rule-row";
-      row.innerHTML = `
-        <div class="tool-field">
-          <label>Atom or element 1</label>
-          <select data-rule="${index}" data-field="selectorA"></select>
-        </div>
-        <div class="tool-field">
-          <label>Atom or element 2</label>
-          <select data-rule="${index}" data-field="selectorB"></select>
-        </div>
-        <div class="tool-field">
-          <label>Cutoff (Å)</label>
-          <input type="number" step="any" min="0" value="${rule.cutoff}" data-rule="${index}" data-field="cutoff">
-        </div>
-        <div class="tool-field">
-          <label>Thickness (Å)</label>
-          <input type="number" step="any" min="0.01" value="${rule.thickness}" data-rule="${index}" data-field="thickness">
-        </div>
-        <div class="tool-field">
-          <label>Style</label>
-          <select data-rule="${index}" data-field="style">
-            <option value="split" ${rule.style === "split" ? "selected" : ""}>Split atom colors</option>
-            <option value="single" ${rule.style === "single" ? "selected" : ""}>Single color</option>
-            <option value="polyhedra" ${rule.style === "polyhedra" ? "selected" : ""}>Polyhedra</option>
-          </select>
-        </div>
-        <div class="tool-field">
-          <label>Boundary mode</label>
-          <select data-rule="${index}" data-field="boundaryMode">
-            <option value="inside" ${rule.boundaryMode === "inside" ? "selected" : ""}>Stay within boundary</option>
-            <option value="search" ${rule.boundaryMode !== "inside" ? "selected" : ""}>Search outside boundary</option>
-          </select>
-        </div>
-        <div class="tool-field">
-          <label>Color</label>
-          <input type="color" value="${rule.color}" data-rule="${index}" data-field="color">
-        </div>
-        <div class="tool-field">
-          <label>Poly face color</label>
-          <input type="color" value="${polyFaceColor(rule)}" data-rule="${index}" data-field="faceColor">
-        </div>
-        <div class="tool-field">
-          <label>Face opacity</label>
-          <input type="number" step="0.05" min="0" max="1" value="${polyFaceOpacity(rule)}" data-rule="${index}" data-field="faceOpacity">
-        </div>
-        <div class="tool-field">
-          <label>Poly edge color</label>
-          <input type="color" value="${polyEdgeColor(rule)}" data-rule="${index}" data-field="edgeColor">
-        </div>
-        <div class="tool-field">
-          <label>Edge thickness (Å)</label>
-          <input type="number" step="any" min="0.001" value="${Math.max(0.001, Number(rule.edgeThickness) || 0.06)}" data-rule="${index}" data-field="edgeThickness">
-        </div>
-        <button type="button" class="laue-mode-btn crystal-rule-remove">Remove</button>
-      `;
-      row.querySelectorAll("select[data-field='selectorA'], select[data-field='selectorB']").forEach((select) => {
-        renderBondSelectorOptions(select, rule[select.dataset.field]);
-        select.addEventListener("change", () => updateBondRule(index, select.dataset.field, select.value));
-      });
-      row.querySelectorAll("input, select").forEach((input) => {
-        if (input.dataset.field === "selectorA" || input.dataset.field === "selectorB") return;
-        const apply = () => updateBondRule(index, input.dataset.field, input.value);
-        if (input.tagName === "INPUT" && (input.type === "range" || input.type === "color")) {
-          input.addEventListener("change", apply);
-        } else {
-          input.addEventListener("input", apply);
-          input.addEventListener("change", apply);
-        }
-      });
-      row.querySelector(".crystal-rule-remove").addEventListener("click", () => {
-        state.bondRules.splice(index, 1);
-        renderBondRules();
-        render();
-      });
+      const previous = bondRuleCards.get(rule);
+      const drawOpen = Boolean(previous?.querySelector("details")?.open);
+      const row = document.createElement("details");
+      row.className = "crystal-element-style";
+      row.open = rule === newRule || Boolean(previous?.open);
+      const summary = document.createElement("summary");
+      summary.className = "crystal-element-summary";
+      const title = document.createTextNode("");
+      const count = document.createElement("span");
+      count.className = "crystal-bond-count";
+      summary.append(title, count);
+      row.appendChild(summary);
+      const updateSummary = () => {
+        const label = (selector) => selector.replace(/^(site|element):/, "") || "?";
+        const pair = `${label(rule.selectorA)} ${rule.style === "polyhedra" ? "→" : "–"} ${label(rule.selectorB)}`;
+        title.textContent = `${pair} · ${Number(rule.cutoff.toFixed(3))} Å`;
+      };
+      updateSummary();
+
+      const buildFields = () => {
+        if (row.childElementCount > 1) return;
+        const fields = $("bond-rule-fields").cloneNode(true);
+        fields.removeAttribute("id");
+        fields.querySelector("details").open = drawOpen;
+        fields.querySelectorAll("input, select").forEach((input) => {
+          const field = bondFields[input.id];
+          const label = fields.querySelector(`label[for="${input.id}"]`);
+          input.id = `bond-rule-${index}-${field}`;
+          label.htmlFor = input.id;
+          if (field === "selectorA" || field === "selectorB") {
+            if (![...input.options].some((option) => option.value === rule[field])) {
+              input.add(new Option(rule[field] || "Choose a site or element", rule[field]));
+            }
+          }
+          input.value = rule[field];
+          input.addEventListener(input.type === "number" ? "input" : "change", () => {
+            if (!input.value) return;
+            updateBondRule(rule, field, input.value);
+            if (field === "style") updateBondStyleFields(fields, rule.style);
+            updateSummary();
+            render();
+          });
+        });
+        updateBondStyleFields(fields, rule.style);
+        row.appendChild(fields);
+
+        const actions = document.createElement("div");
+        actions.className = "laue-action-row crystal-rule-actions";
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "laue-mode-btn";
+        remove.textContent = "Remove rule";
+        remove.addEventListener("click", () => {
+          const nextRule = state.bondRules[index + 1] || state.bondRules[index - 1];
+          state.bondRules.splice(index, 1);
+          renderBondRules();
+          if (nextRule) bondRuleCards.get(nextRule).querySelector("summary").focus();
+          else {
+            $("bond-new-rule").open = true;
+            $("bond-new-rule").querySelector("summary").focus();
+          }
+          render();
+        });
+        actions.appendChild(remove);
+        row.appendChild(actions);
+      };
+      if (row.open) buildFields();
+      else row.addEventListener("toggle", () => { if (row.open) buildFields(); });
+      bondRuleCards.set(rule, row);
       list.appendChild(row);
+    });
+    if (newRule) bondRuleCards.get(newRule).querySelector("summary").focus();
+  }
+
+  function updatePolyhedronCounts(bonds) {
+    const counts = new Map();
+    bonds.forEach((bond) => {
+      if (bond.type === "polyhedron") counts.set(bond.rule, (counts.get(bond.rule) || 0) + 1);
+    });
+    state.bondRules.forEach((rule) => {
+      const count = bondRuleCards.get(rule)?.querySelector(".crystal-bond-count");
+      if (!count) return;
+      const total = counts.get(rule) || 0;
+      count.textContent = rule.style === "polyhedra" ? ` · ${total} polyhed${total === 1 ? "ron" : "ra"}` : "";
     });
   }
 
@@ -1066,6 +1079,8 @@
     renderAtomStyles();
     renderAtomDropdowns();
     renderBondRules();
+    updateBondStyleFields($("bond-rule-fields"), text("bond-style", "split"));
+    updateMaterialFields();
   }
 
   function cellRanges() {
@@ -1148,29 +1163,12 @@
     const bonds = [];
     const itemKey = (item) => [item.atom.label, item.shift.i, item.shift.j, item.shift.k].join("|");
     const atomKeys = new Set(atoms.map(itemKey));
-    const uniqueVertices = (items) => {
-      const seen = new Set();
-      return items.filter((item) => {
-        const key = [item.pos.x, item.pos.y, item.pos.z].map((value) => value.toFixed(6)).join("|");
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    };
     state.bondRules.forEach((rule) => {
-      const candidateAtoms = rule.boundaryMode === "inside" ? atoms : allAtoms;
       if (rule.style === "polyhedra") {
-        atoms.forEach((center) => {
-          if (!selectorMatches(center, rule.selectorA)) return;
-          const vertices = uniqueVertices(candidateAtoms.filter((candidate) => {
-            if (candidate === center || !selectorMatches(candidate, rule.selectorB)) return false;
-            const separation = distance(center.pos, candidate.pos);
-            return separation > 1e-6 && separation <= rule.cutoff;
-          }));
-          if (vertices.length >= 3) bonds.push({ type: "polyhedron", center, vertices, rule });
-        });
+        bonds.push(...window.CrystalModel.coordinationPolyhedra(rule, allAtoms));
         return;
       }
+      const candidateAtoms = rule.boundaryMode === "inside" ? atoms : allAtoms;
       const seenPairs = new Set();
       const visibleCandidates = candidateAtoms.filter((item) => item.style && item.style.visible);
       for (let i = 0; i < atoms.length; i += 1) {
@@ -1213,40 +1211,6 @@
       }
     });
     return [...byKey.values()];
-  }
-
-  function polyhedronFaces(points, center) {
-    const faces = [];
-    const seen = new Set();
-    const eps = 1e-6;
-    for (let i = 0; i < points.length - 2; i += 1) {
-      for (let j = i + 1; j < points.length - 1; j += 1) {
-        for (let k = j + 1; k < points.length; k += 1) {
-          const ab = sub(points[j], points[i]);
-          const ac = sub(points[k], points[i]);
-          const normal = cross(ab, ac);
-          if (length(normal) < eps) continue;
-          let positive = false;
-          let negative = false;
-          for (let n = 0; n < points.length; n += 1) {
-            if (n === i || n === j || n === k) continue;
-            const side = dot(normal, sub(points[n], points[i]));
-            if (side > eps) positive = true;
-            if (side < -eps) negative = true;
-            if (positive && negative) break;
-          }
-          if (positive && negative) continue;
-          let face = [i, j, k];
-          const centroid = mul(add(add(points[i], points[j]), points[k]), 1 / 3);
-          if (dot(normal, sub(centroid, center)) < 0) face = [i, k, j];
-          const key = face.slice().sort((a, b) => a - b).join("|");
-          if (seen.has(key)) continue;
-          seen.add(key);
-          faces.push(face);
-        }
-      }
-    }
-    return faces;
   }
 
   function rotationBasis() {
@@ -1361,6 +1325,34 @@
     const radius = Math.max(0.25, options.width / 2);
     const nx = -dy / len;
     const ny = dx / len;
+    if (options.mode !== "realistic") {
+      ctx.save();
+      ctx.fillStyle = options.color;
+      ctx.strokeStyle = "#19141c";
+      ctx.lineWidth = window.CrystalRendering.cartoonStrokeWidth * options.dpr;
+      const cartoon = options.mode === "cartoon";
+      const angle = Math.atan2(dy, dx);
+      const roundEnd = cartoon && options.capEnd !== false;
+      const roundStart = cartoon && options.capStart !== false;
+      const path = (stroke) => {
+        ctx.beginPath();
+        ctx.moveTo(a.x + nx * radius, a.y + ny * radius);
+        ctx.lineTo(b.x + nx * radius, b.y + ny * radius);
+        if (roundEnd) ctx.arc(b.x, b.y, radius, angle + Math.PI / 2, angle - Math.PI / 2, true);
+        else if (stroke) ctx.moveTo(b.x - nx * radius, b.y - ny * radius);
+        else ctx.lineTo(b.x - nx * radius, b.y - ny * radius);
+        ctx.lineTo(a.x - nx * radius, a.y - ny * radius);
+        if (roundStart) ctx.arc(a.x, a.y, radius, angle - Math.PI / 2, angle + Math.PI / 2, true);
+      };
+      path(false);
+      ctx.fill();
+      if (cartoon) {
+        path(true);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
     const shade = shadeColor(options.color, 0.72);
     const highlight = shadeColor(options.color, 1.28);
     const sideGradient = ctx.createLinearGradient(
@@ -1498,50 +1490,54 @@
     });
   }
 
-  function drawAtom(ctx, item, point, dpr) {
-    const roughness = num("material-roughness", 0.9);
-    const specular = num("material-specular", 0.15);
-    const intensity = num("light-intensity", 2);
-    const light = lightVector();
-    const realistic = text("atom-lighting-mode", "realistic") === "realistic";
-    const normal = normalize({ x: -0.35, y: 0.45, z: 0.82 });
-    const facing = realistic ?
-      Math.max(0.06, 0.22 + 0.78 * Math.max(0, dot(normal, light)) * intensity) :
-      Math.max(0.18, 0.58 + 0.42 * dot(normal, light));
-    const radius = Math.max(4, item.style.radius * displayRadiusScale() * point.scale * 0.2);
-    const color = item.style.color;
-    const gradient = ctx.createRadialGradient(
-      point.x - radius * (realistic ? 0.42 : 0.35),
-      point.y - radius * (realistic ? 0.5 : 0.45),
-      radius * (realistic ? 0.02 : 0.12),
-      point.x,
-      point.y,
-      radius
-    );
-    if (realistic) {
+  function drawAtom(ctx, color, x, y, radius, dpr) {
+    const mode = text("atom-lighting-mode", "realistic");
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    if (mode === "cartoon") {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = shadeColor(color, 0.6);
+      ctx.fill();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x - radius * 0.32, y - radius * 0.38, radius * 1.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(x - radius * 0.34, y - radius * 0.35, radius * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = "#19141c";
+      ctx.lineWidth = window.CrystalRendering.cartoonStrokeWidth * dpr;
+      ctx.stroke();
+    } else if (mode === "flat") {
+      ctx.fillStyle = color;
+      ctx.fill();
+    } else {
+      const roughness = num("material-roughness", 0.9);
+      const specular = num("material-specular", 0.15);
+      const intensity = num("light-intensity", 2);
+      const normal = normalize({ x: -0.35, y: 0.45, z: 0.82 });
+      const facing = Math.max(0.06, 0.22 + 0.78 * Math.max(0, dot(normal, lightVector())) * intensity);
+      const gradient = ctx.createRadialGradient(x - radius * 0.42, y - radius * 0.5, radius * 0.02, x, y, radius);
       gradient.addColorStop(0, shadeColor(color, 1 + specular * intensity * 0.9));
       gradient.addColorStop(Math.max(0.12, 0.26 + roughness * 0.22), shadeColor(color, facing));
       gradient.addColorStop(0.78, shadeColor(color, Math.max(0.1, facing * 0.58)));
       gradient.addColorStop(1, shadeColor(color, Math.max(0.04, facing * 0.28)));
-    } else {
-      gradient.addColorStop(0, shadeColor(color, facing + intensity * specular * 0.9));
-      gradient.addColorStop(Math.max(0.45, 0.8 - roughness * 0.25), shadeColor(color, facing * intensity));
-      gradient.addColorStop(1, shadeColor(color, Math.max(0.18, facing * 0.52)));
-    }
-    ctx.save();
-    if (realistic) {
       ctx.shadowColor = "rgba(15, 23, 42, 0.24)";
       ctx.shadowBlur = radius * 0.15;
       ctx.shadowOffsetX = radius * 0.04;
       ctx.shadowOffsetY = radius * 0.06;
+      ctx.fillStyle = gradient;
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.16)";
+      ctx.lineWidth = 0.65 * dpr;
+      ctx.fill();
+      ctx.stroke();
     }
-    ctx.fillStyle = gradient;
-    ctx.strokeStyle = realistic ? "rgba(15, 23, 42, 0.16)" : "rgba(15, 23, 42, 0.28)";
-    ctx.lineWidth = (realistic ? 0.65 : 1) * dpr;
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
     ctx.restore();
   }
 
@@ -1600,39 +1596,63 @@
     if (kind === "line") {
       return new THREE.MeshBasicMaterial(options);
     }
-    if (text("atom-lighting-mode", "realistic") === "cartoon" && typeof THREE.MeshToonMaterial === "function") {
-      return new THREE.MeshToonMaterial(options);
+    if (text("atom-lighting-mode", "realistic") === "flat") {
+      return new THREE.MeshBasicMaterial({ ...options, toneMapped: false });
     }
-    return new THREE.MeshStandardMaterial({
-      ...options,
-      roughness,
-      metalness: 0,
-      envMapIntensity: 0.3 + specular
-    });
-  }
-
-  function disposeThreeObject(object) {
-    object.traverse((child) => {
-      if (child.geometry) child.geometry.dispose();
-      if (child.material) {
-        const materials = Array.isArray(child.material) ? child.material : [child.material];
-        materials.forEach((material) => {
-          if (material.map) material.map.dispose();
-          material.dispose();
-        });
-      }
-    });
+    return new THREE.MeshPhysicalMaterial({ ...options, roughness, specularIntensity: specular });
   }
 
   function resetThreeRoot() {
     if (!threeState.root) return;
     while (threeState.root.children.length) {
       const child = threeState.root.children.pop();
-      disposeThreeObject(child);
+      window.CrystalRendering.disposeCrystalMeshes(child);
     }
-    threeState.compassGroup = null;
-    threeState.compassVectors = null;
-    threeState.compassFit = null;
+  }
+
+  function makeThreeAtom(radius, color) {
+    const THREE = window.THREE;
+    return text("atom-lighting-mode", "realistic") === "cartoon" ?
+      window.CrystalRendering.cartoonAtom(THREE, radius, color) :
+      new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 18), threeMaterial(color, "atom"));
+  }
+
+  function renderAtomLegend(atoms, renderer = null) {
+    const legend = $("crystal-atom-legend");
+    if (!checked("show-atom-legend")) {
+      legend.hidden = true;
+      return;
+    }
+    const legendAtoms = atoms.map(({ atom, style }) => ({
+      element: atom.element,
+      color: style.color,
+      radius: style.radius
+    }));
+    const options = {
+      renderer,
+      createAtom: makeThreeAtom,
+      appearance: [
+        text("atom-lighting-mode", "realistic"),
+        num("material-roughness", 0.9),
+        num("material-specular", 0.15)
+      ],
+      lighting: {
+        intensity: num("light-intensity", 2),
+        color: text("light-color", "#ffffff"),
+        azimuth: num("light-azimuth", 140),
+        elevation: num("light-elevation", 30),
+        ambient: 0.25
+      },
+      drawFallback: ({ canvas, color, radius }, dpr) => {
+        drawAtom(canvas.getContext("2d"), color, canvas.width / 2, canvas.height / 2, radius * dpr, dpr);
+      }
+    };
+    try {
+      window.CrystalRendering.updateAtomLegend(legend, legendAtoms, options);
+    } catch (error) {
+      if (!renderer) throw error;
+      window.CrystalRendering.updateAtomLegend(legend, legendAtoms, { ...options, renderer: null });
+    }
   }
 
   function ensureThreeRenderer(canvas) {
@@ -1696,9 +1716,6 @@
     camera.up.copy(up);
     camera.lookAt(target);
     threeState.cameraTarget = target;
-    threeState.cameraRight = right;
-    threeState.cameraUp = up;
-    threeState.cameraForward = forward;
     camera.near = 0.01;
     camera.far = 100;
     camera.updateProjectionMatrix();
@@ -1712,78 +1729,22 @@
     const lengthValue = axis.length();
     if (lengthValue < 1e-5) return;
     const geometry = new THREE.CylinderGeometry(radius, radius, lengthValue, kind === "line" ? 8 : 24, 1, false);
-    const material = threeMaterial(color, kind);
-    const mesh = new THREE.Mesh(geometry, material);
+    const mesh = new THREE.Mesh(geometry, threeMaterial(color, kind));
     mesh.position.copy(start).add(end).multiplyScalar(0.5);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
     root.add(mesh);
   }
 
   function addThreePolyhedron(root, item, fit) {
-    const THREE = window.THREE;
     const vertices = item.vertices.map((vertex) => vectorToThree(vertex.pos, fit));
-    if (vertices.length < 3) return;
-    const center = vectorToThree(item.center.pos, fit);
-    const faces = polyhedronFaces(vertices, center);
-    if (!faces.length) return;
-    const positions = [];
-    faces.forEach((face) => {
-      face.forEach((index) => {
-        const point = vertices[index];
-        positions.push(point.x, point.y, point.z);
-      });
+    window.CrystalRendering.addPolyhedronFaces(
+      window.THREE, root, vertices, item.topology, polyFaceColor(item.rule), polyFaceOpacity(item.rule)
+    );
+    const edgeRadius = polyEdgeRadius(item.rule) * fit.scale;
+    if (edgeRadius <= 0) return;
+    item.topology.edges.forEach(([a, b]) => {
+      addThreeCylinder(root, vertices[a], vertices[b], edgeRadius, polyEdgeColor(item.rule), "line");
     });
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.computeVertexNormals();
-    const material = new THREE.MeshStandardMaterial({
-      color: threeColor(polyFaceColor(item.rule)),
-      roughness: Math.max(0, Math.min(1, num("material-roughness", 0.9))),
-      metalness: 0,
-      transparent: true,
-      opacity: polyFaceOpacity(item.rule),
-      depthTest: true,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    root.add(mesh);
-
-    const edgeRadius = Math.max(0.003, polyEdgeRadius(item.rule) * fit.scale);
-    const edgeKeys = new Set();
-    faces.forEach((face) => {
-      [[face[0], face[1]], [face[1], face[2]], [face[2], face[0]]].forEach(([a, b]) => {
-        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-        if (edgeKeys.has(key)) return;
-        edgeKeys.add(key);
-        addThreeCylinder(root, vertices[a], vertices[b], edgeRadius, polyEdgeColor(item.rule), "line");
-      });
-    });
-  }
-
-  function addThreeCone(root, baseCenter, tip, radius, color) {
-    const THREE = window.THREE;
-    const start = baseCenter.clone();
-    const end = tip.clone();
-    const axis = end.clone().sub(start);
-    const lengthValue = axis.length();
-    if (lengthValue < 1e-5) return;
-    const geometry = new THREE.ConeGeometry(radius, lengthValue, 24, 1, false);
-    const mesh = new THREE.Mesh(geometry, threeMaterial(color, "bond"));
-    mesh.position.copy(start).add(end).multiplyScalar(0.5);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
-    root.add(mesh);
-  }
-
-  function addThreeArrow(root, origin, direction, lengthValue, color, fit, overlay) {
-    const stemRadius = Math.max(0.002, num("lattice-arrow-stem-thickness", 0.08) * 0.5 * fit.scale);
-    const headRadius = Math.max(stemRadius * 1.5, num("lattice-arrow-head-width", 0.25) * 0.5 * fit.scale);
-    const headLength = Math.min(lengthValue * 0.55, Math.max(stemRadius * 3, num("lattice-arrow-head-length", 0.4) * fit.scale));
-    const end = origin.clone().addScaledVector(direction, lengthValue);
-    const headBase = origin.clone().addScaledVector(direction, Math.max(0, lengthValue - headLength));
-    addThreeCylinder(root, origin, headBase, stemRadius, color, "bond");
-    addThreeCone(root, headBase, end, headRadius, color);
-    return end;
   }
 
   function addThreeLights() {
@@ -1829,99 +1790,11 @@
     threeState.scene.fog = new THREE.Fog(threeColor(text("background-color", "#ffffff")), start, end);
   }
 
-  function lowerLeftCompassOrigin() {
-    const THREE = window.THREE;
-    const camera = threeState.camera;
-    if (!camera) return new THREE.Vector3(-1.4, -1.4, 0);
-    const rect = threeState.canvas ? threeState.canvas.getBoundingClientRect() : { width: 1, height: 1 };
-    const aspect = Math.max(0.1, rect.width / Math.max(1, rect.height));
-    const target = threeState.cameraTarget || new THREE.Vector3();
-    const right = threeState.cameraRight || new THREE.Vector3(1, 0, 0);
-    const up = threeState.cameraUp || new THREE.Vector3(0, 1, 0);
-    let halfHeight = 2 / Math.max(0.15, state.view.zoom);
-    if (camera.isPerspectiveCamera) {
-      const distance = camera.position.distanceTo(target);
-      halfHeight = Math.tan(degToRad(camera.fov) / 2) * distance;
-    }
-    const halfWidth = halfHeight * aspect;
-    const margin = Math.min(0.42, halfHeight * 0.18);
-    return target.clone()
-      .addScaledVector(right, -halfWidth + margin)
-      .addScaledVector(up, -halfHeight + margin);
+  function renderCornerCompass(vectors, settings) {
+    window.CrystalRendering.drawCornerCompass($("crystal-corner-compass"), vectors, rotationBasis(), settings);
   }
 
-  function createThreeTextSprite(label, color) {
-    const THREE = window.THREE;
-    const dpr = window.devicePixelRatio || 1;
-    const fontSize = Math.max(6, num("lattice-label-font-size", 32));
-    const size = Math.max(64, Math.ceil(fontSize * 2.4));
-    const canvas = document.createElement("canvas");
-    canvas.width = size * dpr;
-    canvas.height = size * dpr;
-    const ctx = canvas.getContext("2d");
-    ctx.scale(dpr, dpr);
-    ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = "rgba(255,255,255,0.9)";
-    ctx.fillStyle = color;
-    ctx.strokeText(label, size / 2, size / 2);
-    ctx.fillText(label, size / 2, size / 2);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace || "srgb";
-    const material = new THREE.SpriteMaterial({
-      map: texture,
-      transparent: true,
-      depthTest: true,
-      depthWrite: false
-    });
-    const sprite = new THREE.Sprite(material);
-    const scale = Math.max(0.06, 0.22 * fontSize / 32);
-    sprite.scale.set(scale, scale, scale);
-    return sprite;
-  }
-
-  function addThreeCompass(vectors, fit) {
-    if (!checked("show-lattice-vectors")) return;
-    const THREE = window.THREE;
-    const group = new THREE.Group();
-    threeState.compassGroup = group;
-    threeState.compassVectors = vectors;
-    threeState.compassFit = fit;
-    threeState.root.add(group);
-    const bottomLeft = text("lattice-compass-position", "cell") === "bottom-left";
-    const origin = bottomLeft ? lowerLeftCompassOrigin() : vectorToThree({ x: 0, y: 0, z: 0 }, fit);
-    [
-      ["a", vectors.a, "#dc2626"],
-      ["b", vectors.b, "#16a34a"],
-      ["c", vectors.c, "#2563eb"]
-    ].forEach(([label, vector, color]) => {
-      const dir = new THREE.Vector3(vector.x, vector.y, vector.z).multiplyScalar(fit.scale);
-      const len = bottomLeft ? 0.42 : Math.min(0.8, Math.max(0.25, dir.length() * 0.35));
-      const direction = dir.normalize();
-      const arrowEnd = addThreeArrow(group, origin, direction, len, color, fit, bottomLeft);
-      if (checked("show-vector-labels")) {
-        const sprite = createThreeTextSprite(label, color);
-        sprite.position.copy(arrowEnd).addScaledVector(direction, len * 0.18);
-        group.add(sprite);
-      }
-    });
-  }
-
-  function refreshThreeCompass() {
-    if (!threeState.root) return;
-    if (threeState.compassGroup) {
-      threeState.root.remove(threeState.compassGroup);
-      disposeThreeObject(threeState.compassGroup);
-      threeState.compassGroup = null;
-    }
-    if (threeState.compassVectors && threeState.compassFit) {
-      addThreeCompass(threeState.compassVectors, threeState.compassFit);
-    }
-  }
-
-  function renderThreeScene(canvas, vectors, atoms, bonds, ranges) {
+  function renderThreeScene(canvas, vectors, atoms, bonds, ranges, compass) {
     if (!ensureThreeRenderer(canvas)) return false;
     if (threeState.xrSession) return true;
     resetThreeRoot();
@@ -1939,15 +1812,16 @@
     outlineCells.forEach((cell) => fitPoints.push(...cellCorners(vectors, cell)));
     const fit = sceneFit(fitPoints);
     const THREE = window.THREE;
+    const cartoon = text("atom-lighting-mode", "realistic") === "cartoon";
+    const atomRadius = (item) => Math.max(0.015, item.style.radius * displayRadiusScale() * 0.2 * fit.scale);
 
     bonds.filter((bond) => bond.type === "polyhedron").forEach((polyhedron) => {
       addThreePolyhedron(threeState.root, polyhedron, fit);
     });
 
     atoms.forEach((item) => {
-      const radius = Math.max(0.015, item.style.radius * displayRadiusScale() * 0.2 * fit.scale);
-      const geometry = new THREE.SphereGeometry(radius, 32, 18);
-      const mesh = new THREE.Mesh(geometry, threeMaterial(item.style.color, "atom"));
+      const radius = atomRadius(item);
+      const mesh = makeThreeAtom(radius, item.style.color);
       mesh.position.copy(vectorToThree(item.pos, fit));
       threeState.root.add(mesh);
     });
@@ -1957,7 +1831,17 @@
       const start = vectorToThree(bond.a.pos, fit);
       const end = vectorToThree(bond.b.pos, fit);
       const radius = Math.max(0.006, Math.max(0.01, Number(bond.rule.thickness) || 0.15) * 0.5 * fit.scale);
-      if (bond.rule.style === "split") {
+      if (cartoon) {
+        const split = bond.rule.style === "split";
+        window.CrystalRendering.addCartoonBond(THREE, threeState.root, start, end, radius, {
+          colorA: split ? bond.a.style.color : bond.rule.color,
+          colorB: split ? bond.b.style.color : bond.rule.color,
+          radiusA: atomRadius(bond.a),
+          radiusB: atomRadius(bond.b)
+        });
+      } else if (bond.rule.style === "split" && bond.a.style.color === bond.b.style.color) {
+        addThreeCylinder(threeState.root, start, end, radius, bond.a.style.color, "bond");
+      } else if (bond.rule.style === "split") {
         const mid = start.clone().add(end).multiplyScalar(0.5);
         addThreeCylinder(threeState.root, start, mid, radius, bond.a.style.color, "bond");
         addThreeCylinder(threeState.root, mid, end, radius, bond.b.style.color, "bond");
@@ -1989,7 +1873,11 @@
       });
     });
 
-    addThreeCompass(vectors, fit);
+    window.CrystalRendering.addCellCompass(
+      THREE, threeState.root, vectors, vectorToThree({ x: 0, y: 0, z: 0 }, fit), fit.scale,
+      compass, (color) => threeMaterial(color, "axis")
+    );
+    renderAtomLegend(atoms, threeState.renderer);
     threeState.renderer.render(threeState.scene, threeState.camera);
     return true;
   }
@@ -2026,13 +1914,16 @@
         b: add(b.pos, mul(dir, -trimB))
       };
     };
+    const lightingMode = text("atom-lighting-mode", "realistic");
     const scene = {
       name: (state.lastImportName || "crystal").replace(/\.cif$/i, ""),
       background: text("background-color", "#ffffff"),
       material: {
         roughness: num("material-roughness", 0.9),
+        specular: num("material-specular", 0.15),
         metallic: 0,
-        unlit: text("atom-lighting-mode", "realistic") === "cartoon"
+        mode: lightingMode,
+        unlit: lightingMode !== "realistic"
       },
         atoms: displayAtoms.map((item) => ({
         label: item.atom.label,
@@ -2336,39 +2227,51 @@
     logLine(`Opening the sharable crystal viewer for ${mode.toUpperCase()}…`);
   }
 
-  function drawCompass(ctx, vectors, rotate, canvas, dpr) {
-    if (!checked("show-lattice-vectors")) return;
-    const origin = { x: 55 * dpr, y: canvas.height - 58 * dpr };
-    const stemWidth = Math.max(1, num("lattice-arrow-stem-thickness", 0.08) * 28 * dpr);
-    const headWidth = Math.max(3, num("lattice-arrow-head-width", 0.25) * 26 * dpr);
-    const headLength = Math.max(4, num("lattice-arrow-head-length", 0.4) * 26 * dpr);
-    const fontSize = Math.max(6, num("lattice-label-font-size", 32) * 0.38);
-    const labels = [
-      ["a", vectors.a, "#dc2626"],
-      ["b", vectors.b, "#16a34a"],
-      ["c", vectors.c, "#2563eb"]
-    ];
-    const maxLen = Math.max(...labels.map(([, v]) => length(v))) || 1;
-    labels.forEach(([label, vector, color]) => {
-      const r = rotate(mul(vector, 42 * dpr / maxLen));
-      const end = { x: origin.x + r.x, y: origin.y - r.y };
-      drawLine(ctx, origin, end, { color, width: stemWidth });
-      const angle = Math.atan2(end.y - origin.y, end.x - origin.x);
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(end.x, end.y);
-      ctx.lineTo(end.x - headLength * Math.cos(angle) + headWidth * 0.5 * Math.sin(angle), end.y - headLength * Math.sin(angle) - headWidth * 0.5 * Math.cos(angle));
-      ctx.lineTo(end.x - headLength * Math.cos(angle) - headWidth * 0.5 * Math.sin(angle), end.y - headLength * Math.sin(angle) + headWidth * 0.5 * Math.cos(angle));
-      ctx.closePath();
-      ctx.fill();
-      if (checked("show-vector-labels")) {
-        ctx.font = `${fontSize * dpr}px system-ui, sans-serif`;
-        ctx.fillText(label, end.x + 5 * dpr, end.y - 5 * dpr);
-      }
-    });
+  function canvasPolyhedronItems(ctx, item, projectPosition) {
+    const vertices = item.vertices.map((vertex) => projectPosition(vertex.pos));
+    const opacity = polyFaceOpacity(item.rule);
+    const edgeRadius = polyEdgeRadius(item.rule);
+    const items = [];
+    if (opacity > 0) {
+      items.push({
+        depth: projectPosition(item.center.pos).z,
+        priority: 0,
+        draw: () => {
+          ctx.save();
+          ctx.globalAlpha = opacity;
+          ctx.fillStyle = polyFaceColor(item.rule);
+          ctx.beginPath();
+          item.topology.triangles.forEach(([i, j, k]) => {
+            const [a, b, c] = [vertices[i], vertices[j], vertices[k]];
+            const area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if (area >= 0 && !item.topology.planar) return;
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.lineTo(c.x, c.y);
+            ctx.closePath();
+          });
+          ctx.fill();
+          ctx.restore();
+        }
+      });
+    }
+    if (edgeRadius > 0) {
+      item.topology.edges.forEach(([i, j]) => {
+        const [a, b] = [vertices[i], vertices[j]];
+        items.push({
+          depth: (a.z + b.z) / 2,
+          priority: 1,
+          draw: () => drawLine(ctx, a, b, {
+            color: polyEdgeColor(item.rule),
+            width: Math.max(0.5, edgeRadius * (a.scale + b.scale))
+          })
+        });
+      });
+    }
+    return items;
   }
 
-  function renderCanvasScene(canvas, vectors, atoms, bonds, ranges) {
+  function renderCanvasScene(canvas, vectors, atoms, bonds, ranges, compass) {
     const dpr = canvasSize(canvas);
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -2377,13 +2280,16 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const rotate = rotationBasis();
-    const bounds = projectedBounds(scenePoints(vectors, atoms), rotate, canvas);
+    const points = scenePoints(vectors, atoms);
+    bonds.forEach((bond) => {
+      if (bond.type === "polyhedron") bond.vertices.forEach((vertex) => points.push(vertex.pos));
+    });
+    const bounds = projectedBounds(points, rotate, canvas);
+    const projectPosition = (pos) => project(sub(rotate(pos), bounds.center), bounds, canvas);
+    const mode = text("atom-lighting-mode", "realistic");
     const drawItems = [];
 
-    const projectedAtoms = atoms.map((item) => {
-      const centered = sub(rotate(item.pos), bounds.center);
-      return { ...item, point: project(centered, bounds, canvas) };
-    });
+    const projectedAtoms = atoms.map((item) => ({ ...item, point: projectPosition(item.pos) }));
     const projectedByKey = new Map(projectedAtoms.map((item) => [projectedAtomKey(item), item]));
 
     if (checked("show-cell-outline")) {
@@ -2396,7 +2302,10 @@
     }
 
     bonds.forEach((bond) => {
-      if (bond.type === "polyhedron") return;
+      if (bond.type === "polyhedron") {
+        drawItems.push(...canvasPolyhedronItems(ctx, bond, projectPosition));
+        return;
+      }
       const pa = projectedByKey.get(projectedAtomKey(bond.a));
       const pb = projectedByKey.get(projectedAtomKey(bond.b));
       if (!pa || !pb) return;
@@ -2411,18 +2320,18 @@
         drawItems.push({
           depth: (pa.point.z + mid.z) / 2,
           priority: 1,
-          draw: () => drawCylinder(ctx, pa.point, mid, { color: pa.style.color, width, capEnd: false })
+          draw: () => drawCylinder(ctx, pa.point, mid, { color: pa.style.color, width, dpr, mode, capEnd: false })
         });
         drawItems.push({
           depth: (mid.z + pb.point.z) / 2,
           priority: 1,
-          draw: () => drawCylinder(ctx, mid, pb.point, { color: pb.style.color, width, capStart: false })
+          draw: () => drawCylinder(ctx, mid, pb.point, { color: pb.style.color, width, dpr, mode, capStart: false })
         });
       } else {
         drawItems.push({
           depth: (pa.point.z + pb.point.z) / 2,
           priority: 1,
-          draw: () => drawCylinder(ctx, pa.point, pb.point, { color: bond.rule.color, width })
+          draw: () => drawCylinder(ctx, pa.point, pb.point, { color: bond.rule.color, width, dpr, mode })
         });
       }
     });
@@ -2431,7 +2340,11 @@
       drawItems.push({
         depth: item.point.z,
         priority: 2,
-        draw: () => drawAtom(ctx, item, item.point, dpr)
+        draw: () => {
+          const { x, y, scale } = item.point;
+          const radius = Math.max(4, item.style.radius * displayRadiusScale() * scale * 0.2);
+          drawAtom(ctx, item.style.color, x, y, radius, dpr);
+        }
       });
     });
 
@@ -2439,7 +2352,14 @@
       .sort((a, b) => a.depth - b.depth || a.priority - b.priority)
       .forEach((item) => item.draw());
 
-    drawCompass(ctx, vectors, rotate, canvas, dpr);
+    if (compass.visible && compass.position === "cell") {
+      const origin = projectPosition({ x: 0, y: 0, z: 0 });
+      const directions = Object.fromEntries(Object.entries(vectors).map(([axis, vector]) => {
+        const end = projectPosition(mul(vector, 0.35));
+        return [axis, { x: end.x - origin.x, y: origin.y - end.y, z: end.z }];
+      }));
+      window.CrystalRendering.drawCompassArrows(ctx, origin, directions, dpr, compass);
+    }
   }
 
   function render() {
@@ -2461,10 +2381,14 @@
     });
     const ranges = cellRanges();
     const bonds = computeBonds(atoms, allAtoms);
+    updatePolyhedronCounts(bonds);
     const displayAtoms = atomsWithBondedBoundaryExtras(atoms, bonds);
+    const compass = window.CrystalModel.compassSettings(readControlState());
+    threeState.compass = { vectors, settings: compass };
+    renderCornerCompass(vectors, compass);
     let renderedWithThree = false;
     try {
-      renderedWithThree = renderThreeScene(canvas, vectors, displayAtoms, bonds, ranges);
+      renderedWithThree = renderThreeScene(canvas, vectors, displayAtoms, bonds, ranges, compass);
     } catch (error) {
       renderedWithThree = false;
       if (window.console && typeof window.console.warn === "function") {
@@ -2472,7 +2396,8 @@
       }
     }
     if (!renderedWithThree) {
-      renderCanvasScene(canvas, vectors, displayAtoms, bonds, ranges);
+      renderCanvasScene(canvas, vectors, displayAtoms, bonds, ranges, compass);
+      renderAtomLegend(displayAtoms);
     }
     saveViewerState();
   }
@@ -2490,7 +2415,8 @@
     ) {
       updateThreeCamera(canvas);
       updateThreeLights();
-      refreshThreeCompass();
+      const { vectors, settings } = threeState.compass;
+      renderCornerCompass(vectors, settings);
       threeState.renderer.render(threeState.scene, threeState.camera);
       saveViewerState();
       return;
@@ -2521,10 +2447,12 @@
       faceColor: text("poly-face-color", "#6b7280"),
       faceOpacity: Math.max(0, Math.min(1, num("poly-face-opacity", 0.32))),
       edgeColor: text("poly-edge-color", "#374151"),
-      edgeThickness: Math.max(0.001, num("poly-edge-thickness", 0.06))
+      edgeThickness: Math.max(0, num("poly-edge-thickness", 0.06))
     };
-    state.bondRules.push(rule);
-    renderBondRules();
+    const newRule = normalizeBondRule(rule);
+    state.bondRules.push(newRule);
+    $("bond-new-rule").open = false;
+    renderBondRules(newRule);
     const vectors = latticeVectors(cellParams());
     const bonds = computeBonds(expandedAtoms(vectors), expandedAtoms(vectors, {
       boundaryPadding: maxBoundarySearchCutoff(),
@@ -2799,7 +2727,7 @@
     return [
       "crystal-a", "crystal-b", "crystal-c", "crystal-alpha", "crystal-beta", "crystal-gamma",
       "crystal-spacegroup", "crystal-spacegroup-setting", "show-generated-atoms", "color-scheme", "radius-mode", "radius-scale",
-      "atom-lighting-mode", "light-intensity", "light-color", "light-azimuth", "light-elevation",
+      "atom-lighting-mode", "show-atom-legend", "light-intensity", "light-color", "light-azimuth", "light-elevation",
       "material-roughness", "material-specular", "range-a-min", "range-b-min", "range-c-min",
       "range-a-max", "range-b-max", "range-c-max", "show-cell-outline", "show-all-outlines",
       "show-lattice-vectors", "show-vector-labels", "lattice-compass-position", "lattice-arrow-stem-thickness",
@@ -2822,6 +2750,8 @@
 
   function applyControlState(controls) {
     if (!controls || typeof controls !== "object") return;
+    $("lattice-compass-position").value = "bottom-left";
+    $("show-atom-legend").checked = false;
     Object.entries(controls).forEach(([id, value]) => {
       if (id === "crystal-spacegroup-setting") return;
       const el = $(id);
@@ -2868,6 +2798,7 @@
     state.elementStyles = saved.elementStyles && typeof saved.elementStyles === "object" ? saved.elementStyles : {};
     state.atomOverrides = saved.atomOverrides && typeof saved.atomOverrides === "object" ? saved.atomOverrides : {};
     state.bondRules = Array.isArray(saved.bondRules) ? saved.bondRules.map(normalizeBondRule) : [];
+    $("bond-new-rule").open = !state.bondRules.length;
     state.symmetryOperations = Array.isArray(saved.symmetryOperations) ? saved.symmetryOperations : [];
     state.lastImportName = saved.lastImportName || "";
     state.view = saved.view && typeof saved.view === "object" ? { ...state.view, ...saved.view } : state.view;
@@ -3020,10 +2951,16 @@
       refreshControls();
       render();
     });
+    $("bond-style").addEventListener("change", (event) => {
+      updateBondStyleFields($("bond-rule-fields"), event.target.value);
+    });
+    $("atom-lighting-mode").addEventListener("change", updateMaterialFields);
     $("bond-add").addEventListener("click", addBondRule);
     $("bond-clear").addEventListener("click", () => {
       state.bondRules = [];
       renderBondRules();
+      $("bond-new-rule").open = true;
+      $("bond-new-rule").querySelector("summary").focus();
       logLine("Cleared all bond rules.");
       render();
     });
@@ -3051,7 +2988,7 @@
     });
 
     document.querySelectorAll("input, select").forEach((el) => {
-      if (el.closest("#crystal-atom-table") || el.closest("#crystal-atom-style-list") || ["cif-file", "crystal-config-file"].includes(el.id)) return;
+      if (el.closest("#crystal-atom-table") || el.closest("#crystal-atom-style-list") || el.closest("#bond-rule-list") || ["cif-file", "crystal-config-file"].includes(el.id)) return;
       if (["show-generated-atoms", "crystal-spacegroup", "crystal-spacegroup-number", "crystal-spacegroup-setting", "model-export-format"].includes(el.id)) return;
       if (el.tagName === "INPUT" && (el.type === "range" || el.type === "color")) {
         el.addEventListener("change", render);

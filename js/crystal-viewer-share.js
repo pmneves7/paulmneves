@@ -3,6 +3,8 @@
 
   const status = document.getElementById("share-status");
   const canvas = document.getElementById("shared-crystal-canvas");
+  const compassCanvas = document.getElementById("shared-crystal-compass");
+  const legend = document.getElementById("shared-crystal-legend");
   let sceneData = null;
   let renderer = null;
   let scene = null;
@@ -87,22 +89,22 @@
     return (sceneData && sceneData.material) || {};
   }
 
-  function material(color, line) {
+  function objectMesh(geometry, color, kind) {
     const mat = sceneMaterial();
-    if (line) return new THREE.MeshBasicMaterial({ color, depthTest: true, depthWrite: true });
-    if (mat.unlit) {
-      return new THREE.MeshStandardMaterial({
-        color,
-        roughness: 1,
-        metalness: 0,
-        flatShading: true
+    const mode = mat.mode || (mat.unlit ? "cartoon" : "realistic");
+    const material = kind === "edge" || mode === "flat" ?
+      new THREE.MeshBasicMaterial({ color, toneMapped: false }) :
+      new THREE.MeshPhysicalMaterial({
+        color, roughness: mat.roughness ?? 0.9, metalness: mat.metallic ?? 0, specularIntensity: mat.specular ?? 0.15
       });
-    }
-    return new THREE.MeshStandardMaterial({
-      color,
-      roughness: mat.roughness == null ? 0.9 : mat.roughness,
-      metalness: mat.metallic == null ? 0 : mat.metallic
-    });
+    return new THREE.Mesh(geometry, material);
+  }
+
+  function makeAtom(radius, color) {
+    const mat = sceneMaterial();
+    const cartoon = mat.mode === "cartoon" || (!mat.mode && mat.unlit);
+    return cartoon ? window.CrystalRendering.cartoonAtom(THREE, radius, color) :
+      objectMesh(new THREE.SphereGeometry(radius, 32, 18), color, "atom");
   }
 
   function lightDirection() {
@@ -120,97 +122,33 @@
     const dir = lightDirection();
     directionalLight.position.copy(dir).multiplyScalar(5);
     lightTarget.position.set(0, 0, 0);
-    directionalLight.intensity = Number(settings.intensity) || 2;
+    directionalLight.intensity = settings.intensity ?? DEFAULT_LIGHTING.intensity;
     directionalLight.color.set(settings.color || "#ffffff");
-    if (ambientLight) ambientLight.intensity = Number(settings.ambient) || 0.25;
+    if (ambientLight) ambientLight.intensity = settings.ambient ?? DEFAULT_LIGHTING.ambient;
   }
 
-  function addCylinder(parent, start, end, radius, color) {
+  function addCylinder(parent, start, end, radius, color, kind) {
     const axis = end.clone().sub(start);
     if (axis.length() < 1e-6) return;
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius, radius, axis.length(), 18, 1, false),
-      material(color, false)
-    );
+    const mesh = objectMesh(new THREE.CylinderGeometry(radius, radius, axis.length(), 18, 1, false), color, kind);
     mesh.position.copy(start).add(end).multiplyScalar(0.5);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
     parent.add(mesh);
   }
 
-  function polyhedronFaces(points, center) {
-    const faces = [];
-    const seen = new Set();
-    const eps = 1e-6;
-    for (let i = 0; i < points.length - 2; i += 1) {
-      for (let j = i + 1; j < points.length - 1; j += 1) {
-        for (let k = j + 1; k < points.length; k += 1) {
-          const ab = points[j].clone().sub(points[i]);
-          const ac = points[k].clone().sub(points[i]);
-          const normal = new THREE.Vector3().crossVectors(ab, ac);
-          if (normal.length() < eps) continue;
-          let positive = false;
-          let negative = false;
-          for (let n = 0; n < points.length; n += 1) {
-            if (n === i || n === j || n === k) continue;
-            const side = normal.dot(points[n].clone().sub(points[i]));
-            if (side > eps) positive = true;
-            if (side < -eps) negative = true;
-            if (positive && negative) break;
-          }
-          if (positive && negative) continue;
-          let face = [i, j, k];
-          const centroid = points[i].clone().add(points[j]).add(points[k]).multiplyScalar(1 / 3);
-          if (normal.dot(centroid.sub(center)) < 0) face = [i, k, j];
-          const key = face.slice().sort((a, b) => a - b).join("|");
-          if (seen.has(key)) continue;
-          seen.add(key);
-          faces.push(face);
-        }
-      }
-    }
-    return faces;
-  }
-
   function addPolyhedron(parent, polyhedron, fit) {
-    const vertices = (polyhedron.vertices || []).map((vertex) => fitPoint(vertex, fit));
-    if (vertices.length < 3) return;
-    const center = fitPoint(polyhedron.center, fit);
-    const faces = polyhedronFaces(vertices, center);
-    if (!faces.length) return;
-    const positions = [];
-    faces.forEach((face) => {
-      face.forEach((index) => {
-        const point = vertices[index];
-        positions.push(point.x, point.y, point.z);
-      });
-    });
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(polyhedron.color || "#6b7280"),
-        roughness: 0.9,
-        metalness: 0,
-        transparent: true,
-        opacity: Math.max(0.05, Math.min(1, Number(polyhedron.opacity) || 0.32)),
-        depthTest: true,
-        depthWrite: false,
-        side: THREE.DoubleSide
-      })
+    const source = polyhedron.vertices || [];
+    const topology = window.CrystalModel.polyhedronTopology(source);
+    if (!topology) return;
+    const vertices = source.map((vertex) => fitPoint(vertex, fit));
+    window.CrystalRendering.addPolyhedronFaces(
+      THREE, parent, vertices, topology, polyhedron.color || "#6b7280",
+      Math.max(0, Math.min(1, polyhedron.opacity ?? 0.32))
     );
-    parent.add(mesh);
-
-    const edgeRadius = Math.max(0.002, (Number(polyhedron.edgeRadius) || 0.027) * fit.scale);
-    const edgeKeys = new Set();
-    faces.forEach((face) => {
-      [[face[0], face[1]], [face[1], face[2]], [face[2], face[0]]].forEach(([a, b]) => {
-        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-        if (edgeKeys.has(key)) return;
-        edgeKeys.add(key);
-        addCylinder(parent, vertices[a], vertices[b], edgeRadius, polyhedron.edgeColor || polyhedron.color || "#374151");
-      });
+    const edgeRadius = (polyhedron.edgeRadius ?? 0.027) * fit.scale;
+    if (edgeRadius <= 0) return;
+    topology.edges.forEach(([a, b]) => {
+      addCylinder(parent, vertices[a], vertices[b], edgeRadius, polyhedron.edgeColor || polyhedron.color || "#374151", "edge");
     });
   }
 
@@ -226,10 +164,10 @@
     }
     root = new THREE.Group();
     scene.add(root);
-    const lighting = data.lighting || DEFAULT_LIGHTING;
-    ambientLight = new THREE.AmbientLight(0xffffff, Number(lighting.ambient) || 0.25);
+    const lighting = { ...DEFAULT_LIGHTING, ...data.lighting };
+    ambientLight = new THREE.AmbientLight(0xffffff, lighting.ambient);
     scene.add(ambientLight);
-    directionalLight = new THREE.DirectionalLight(lighting.color || "#ffffff", Number(lighting.intensity) || 2);
+    directionalLight = new THREE.DirectionalLight(lighting.color, lighting.intensity);
     lightTarget = new THREE.Object3D();
     scene.add(lightTarget);
     directionalLight.target = lightTarget;
@@ -240,31 +178,56 @@
       addPolyhedron(root, polyhedron, fit);
     });
 
+    const mat = sceneMaterial();
+    const cartoon = mat.mode === "cartoon" || (!mat.mode && mat.unlit);
+    const fitAtomRadius = (radius) => Math.max(0.01, (radius || 0.08) * fit.scale);
     (data.atoms || []).forEach((atom) => {
-      const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(0.01, (atom.radius || 0.08) * fit.scale), 32, 18),
-        material(atom.color || "#999999", false)
-      );
+      const radius = fitAtomRadius(atom.radius);
+      const color = atom.color || "#999999";
+      const mesh = makeAtom(radius, color);
       mesh.position.copy(fitPoint(atom.pos, fit));
       root.add(mesh);
     });
 
     (data.bonds || []).forEach((bond) => {
-      const start = fitPoint(bond.a, fit);
-      const end = fitPoint(bond.b, fit);
-      addCylinder(root, start, end, Math.max(0.004, (bond.radius || 0.03) * fit.scale), bond.colorA || bond.color || "#6b7280");
+      const radius = Math.max(0.004, (bond.radius || 0.03) * fit.scale);
+      const color = bond.colorA || bond.color || "#6b7280";
+      if (cartoon) {
+        const contact = bond.cartoon;
+        window.CrystalRendering.addCartoonBond(
+          THREE, root, fitPoint(contact?.start ?? bond.a, fit), fitPoint(contact?.end ?? bond.b, fit), radius, {
+            colorA: color,
+            colorB: bond.colorB,
+            radiusA: contact ? fitAtomRadius(contact.radiusA) : 0,
+            radiusB: contact ? fitAtomRadius(contact.radiusB) : 0
+          }
+        );
+      } else {
+        addCylinder(root, fitPoint(bond.a, fit), fitPoint(bond.b, fit), radius, color, "bond");
+      }
     });
 
     (data.edges || []).forEach((edge) => {
       const start = fitPoint(edge.a, fit);
       const end = fitPoint(edge.b, fit);
-      addCylinder(root, start, end, Math.max(0.002, (edge.radius || 0.01) * fit.scale), edge.color || "#111827");
+      addCylinder(root, start, end, Math.max(0.002, (edge.radius || 0.01) * fit.scale), edge.color || "#111827", "edge");
     });
 
+    if (data.compass) {
+      window.CrystalRendering.addCellCompass(
+        THREE, root, data.compass.vectors, fitPoint([0, 0, 0], fit), fit.scale, data.compass,
+        (color) => new THREE.MeshPhysicalMaterial({ color, roughness: mat.roughness ?? 0.9 })
+      );
+    }
     camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
     updateCamera();
     updateLights();
     resize();
+    if (data.showAtomLegend) {
+      window.CrystalRendering.updateAtomLegend(legend, data.atoms || [], {
+        renderer, createAtom: makeAtom, appearance: mat, lighting
+      });
+    }
     animate();
   }
 
@@ -292,6 +255,11 @@
     }
     updateCamera();
     updateLights();
+    if (sceneData?.compass) {
+      window.CrystalRendering.drawCornerCompass(
+        compassCanvas, sceneData.compass.vectors, (axis) => vec(axis).applyQuaternion(root.quaternion), sceneData.compass
+      );
+    }
     if (renderer && scene && camera) renderer.render(scene, camera);
   }
 

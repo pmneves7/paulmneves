@@ -10,7 +10,7 @@
   <title>Crystal unit cell viewer | Paul M. Neves</title>
   <link rel="canonical" href="https://paulmneves.com/tools/crystal-viewer.html" />
   <link rel="icon" type="image/png" href="../media/favicon.png" />
-  <link rel="stylesheet" href="../css/site.css" />
+  <link rel="stylesheet" href="../css/site.css?v=20261218-3" />
 </head>
 <body class="laue-page crystal-viewer-page">
   <header>
@@ -82,7 +82,7 @@
                 <p id="cif-status" class="tool-cif-status" role="status" aria-live="polite"></p>
               </div>
 
-              <form id="crystal-cell-form" class="tool-grid crystal-form-grid" onsubmit="return false">
+              <form id="crystal-cell-form" class="tool-grid crystal-form-grid crystal-lattice-grid" onsubmit="return false">
                 <div class="tool-field">
                   <label for="crystal-a">a (Å)</label>
                   <input type="number" id="crystal-a" step="any" min="0" value="5.431" />
@@ -107,17 +107,19 @@
                   <label for="crystal-gamma">γ (°)</label>
                   <input type="number" id="crystal-gamma" step="any" min="0" max="180" value="90" />
                 </div>
-                <div class="tool-field">
-                  <label for="crystal-spacegroup">Space group (symbol)</label>
-                  <input type="text" id="crystal-spacegroup" value="Fd-3m" placeholder="e.g. F d -3 m" />
-                </div>
-                <div class="tool-field">
-                  <label for="crystal-spacegroup-number">Space group (no.)</label>
-                  <input type="number" id="crystal-spacegroup-number" min="1" max="230" step="1" value="227" placeholder="1–230" />
-                </div>
-                <div class="tool-field crystal-wide-field" id="crystal-setting-field" hidden>
-                  <label for="crystal-spacegroup-setting">Crystallographic setting</label>
-                  <select id="crystal-spacegroup-setting"><option value="F 4d 2 3 -1d" selected>F d -3 m — origin 1</option></select>
+                <div class="tool-grid crystal-wide-field">
+                  <div class="tool-field">
+                    <label for="crystal-spacegroup">Space group (symbol)</label>
+                    <input type="text" id="crystal-spacegroup" value="Fd-3m" placeholder="e.g. F d -3 m" />
+                  </div>
+                  <div class="tool-field">
+                    <label for="crystal-spacegroup-number">Space group (no.)</label>
+                    <input type="number" id="crystal-spacegroup-number" min="1" max="230" step="1" value="227" placeholder="1–230" />
+                  </div>
+                  <div class="tool-field crystal-wide-field" id="crystal-setting-field" hidden>
+                    <label for="crystal-spacegroup-setting">Crystallographic setting</label>
+                    <select id="crystal-spacegroup-setting"><option value="F 4d 2 3 -1d" selected>F d -3 m — origin 1</option></select>
+                  </div>
                 </div>
               </form>
 
@@ -167,7 +169,7 @@
           <details class="tool-collapsible" open>
             <summary class="tool-collapsible-summary">2. Atom display</summary>
             <div class="tool-collapsible-body">
-              <div class="tool-grid crystal-radius-controls">
+              <div class="tool-grid">
                 <div class="tool-field">
                   <label for="color-scheme">Element colors</label>
                   <select id="color-scheme">
@@ -189,24 +191,27 @@
                   <input type="number" id="radius-scale" step="any" min="0" value="1" />
                 </div>
               </div>
-              <h3 class="laue-subheading">Materials</h3>
               <div class="tool-grid crystal-form-grid">
                 <div class="tool-field">
                   <label for="atom-lighting-mode">Atom lighting</label>
                   <select id="atom-lighting-mode">
-                    <option value="cartoon">Cartoon</option>
                     <option value="realistic" selected>Realistic</option>
+                    <option value="cartoon">Cartoon</option>
+                    <option value="flat">Flat color</option>
                   </select>
                 </div>
-                <div class="tool-field">
+                <div class="tool-field" data-realistic-material>
                   <label for="material-roughness">Roughness</label>
                   <input type="range" id="material-roughness" min="0" max="1" step="0.05" value="0.9" />
                 </div>
-                <div class="tool-field">
+                <div class="tool-field" data-realistic-material>
                   <label for="material-specular">Specular</label>
                   <input type="range" id="material-specular" min="0" max="1" step="0.05" value="0.15" />
                 </div>
               </div>
+              <label class="crystal-inline-check crystal-legend-toggle">
+                <input type="checkbox" id="show-atom-legend" aria-controls="crystal-atom-legend" /> Show atom legend
+              </label>
               <div id="crystal-atom-style-list" class="crystal-style-list"></div>
             </div>
           </details>
@@ -216,71 +221,84 @@
           <details class="tool-collapsible" open>
             <summary class="tool-collapsible-summary">3. Bonds</summary>
             <div class="tool-collapsible-body">
-              <div class="tool-grid crystal-form-grid">
-                <div class="tool-field">
-                  <label for="bond-atom-a">Atom or element 1</label>
-                  <select id="bond-atom-a"></select>
+              <details id="bond-new-rule" class="crystal-element-style" open>
+                <summary class="crystal-element-summary">New bond rule</summary>
+                <div id="bond-rule-fields" class="crystal-rule-body">
+                  <div class="tool-grid">
+                    <div class="tool-field">
+                      <label for="bond-atom-a">Atom or element 1</label>
+                      <select id="bond-atom-a"></select>
+                    </div>
+                    <div class="tool-field">
+                      <label for="bond-atom-b">Atom or element 2</label>
+                      <select id="bond-atom-b"></select>
+                    </div>
+                    <div class="tool-field">
+                      <label for="bond-cutoff">Cutoff (Å)</label>
+                      <input type="number" id="bond-cutoff" step="any" min="0" value="2.6" />
+                    </div>
+                    <div class="tool-field">
+                      <label for="bond-boundary-mode">Boundary mode</label>
+                      <select id="bond-boundary-mode">
+                        <option value="inside">Inside the boundary</option>
+                        <option value="search" selected>Include outside atoms</option>
+                      </select>
+                    </div>
+                  </div>
+                  <p class="tool-note crystal-polyhedron-note" data-bond-style="polyhedra" hidden>
+                    Each first atom is a center. At least three noncollinear neighbors of the second atom or element define its hull. Set face opacity or edge thickness to zero to hide that part.
+                  </p>
+                  <details class="crystal-draw-options">
+                    <summary>Draw options</summary>
+                    <div class="tool-grid">
+                      <div class="tool-field">
+                        <label for="bond-style">Visual style</label>
+                        <select id="bond-style">
+                          <option value="split">Split atom colors</option>
+                          <option value="single">Single color</option>
+                          <option value="polyhedra">Polyhedra</option>
+                        </select>
+                      </div>
+                      <div class="tool-field" data-bond-style="split single">
+                        <label for="bond-thickness">Thickness (Å)</label>
+                        <input type="number" id="bond-thickness" step="any" min="0.01" value="0.15" />
+                      </div>
+                      <div class="tool-field" data-bond-style="single" hidden>
+                        <label for="bond-color">Bond color</label>
+                        <input type="color" id="bond-color" value="#6b7280" />
+                      </div>
+                      <div class="tool-field" data-bond-style="polyhedra" hidden>
+                        <label for="poly-face-color">Face color</label>
+                        <input type="color" id="poly-face-color" value="#6b7280" />
+                      </div>
+                      <div class="tool-field" data-bond-style="polyhedra" hidden>
+                        <label for="poly-face-opacity">Face opacity</label>
+                        <input type="number" id="poly-face-opacity" step="any" min="0" max="1" value="0.32" />
+                      </div>
+                      <div class="tool-field" data-bond-style="polyhedra" hidden>
+                        <label for="poly-edge-color">Edge color</label>
+                        <input type="color" id="poly-edge-color" value="#374151" />
+                      </div>
+                      <div class="tool-field" data-bond-style="polyhedra" hidden>
+                        <label for="poly-edge-thickness">Edge thickness (Å)</label>
+                        <input type="number" id="poly-edge-thickness" step="any" min="0" value="0.06" />
+                      </div>
+                    </div>
+                  </details>
                 </div>
-                <div class="tool-field">
-                  <label for="bond-atom-b">Atom or element 2</label>
-                  <select id="bond-atom-b"></select>
+                <div class="laue-action-row crystal-rule-actions">
+                  <button type="button" class="button secondary" id="bond-add">Add bond rule</button>
                 </div>
-                <div class="tool-field">
-                  <label for="bond-cutoff">Cutoff (Å)</label>
-                  <input type="number" id="bond-cutoff" step="any" min="0" value="2.6" />
-                </div>
-                <div class="tool-field">
-                  <label for="bond-thickness">Thickness (Å)</label>
-                  <input type="number" id="bond-thickness" step="any" min="0.01" value="0.15" />
-                </div>
-                <div class="tool-field">
-                  <label for="bond-style">Visual style</label>
-                  <select id="bond-style">
-                    <option value="split">Split atom colors</option>
-                    <option value="single">Single color</option>
-                    <option value="polyhedra">Polyhedra</option>
-                  </select>
-                </div>
-                <div class="tool-field">
-                  <label for="bond-boundary-mode">Boundary mode</label>
-                  <select id="bond-boundary-mode">
-                    <option value="inside">Stay within boundary</option>
-                    <option value="search" selected>Search outside boundary</option>
-                  </select>
-                </div>
-                <div class="tool-field">
-                  <label for="bond-color">Bond color</label>
-                  <input type="color" id="bond-color" value="#6b7280" />
-                </div>
-                <div class="tool-field">
-                  <label for="poly-face-color">Poly face color</label>
-                  <input type="color" id="poly-face-color" value="#6b7280" />
-                </div>
-                <div class="tool-field">
-                  <label for="poly-face-opacity">Face opacity</label>
-                  <input type="number" id="poly-face-opacity" step="0.05" min="0" max="1" value="0.32" />
-                </div>
-                <div class="tool-field">
-                  <label for="poly-edge-color">Poly edge color</label>
-                  <input type="color" id="poly-edge-color" value="#374151" />
-                </div>
-                <div class="tool-field">
-                  <label for="poly-edge-thickness">Edge thickness (Å)</label>
-                  <input type="number" id="poly-edge-thickness" step="any" min="0.001" value="0.06" />
-                </div>
-              </div>
-              <div class="laue-action-row">
-                <button type="button" class="button secondary" id="bond-add">Add bond rule</button>
-                <button type="button" class="button secondary" id="bond-clear">Clear bonds</button>
-              </div>
+              </details>
+              <button type="button" class="button secondary" id="bond-clear" hidden>Clear bonds</button>
               <div id="bond-rule-list" class="crystal-rule-list"></div>
             </div>
           </details>
         </section>
 
         <section class="tool-section">
-          <details class="tool-collapsible" open>
-            <summary class="tool-collapsible-summary">4. General properties</summary>
+          <details class="tool-collapsible">
+            <summary class="tool-collapsible-summary">4. View options</summary>
             <div class="tool-collapsible-body">
               <h3 class="laue-subheading">Cell boundaries</h3>
               <div class="tool-grid crystal-form-grid crystal-boundary-grid">
@@ -310,98 +328,114 @@
                 </div>
               </div>
 
-              <h3 class="laue-subheading">Outlines</h3>
-              <div class="laue-check-row">
-                <label><input type="checkbox" id="show-cell-outline" checked /> Show unit cell outline</label>
-                <label><input type="checkbox" id="show-all-outlines" /> Show all outlines</label>
-              </div>
-              <div class="tool-grid crystal-form-grid">
-                <div class="tool-field">
-                  <label for="cell-line-thickness">Outline thickness (Å)</label>
-                  <input type="number" id="cell-line-thickness" step="any" min="0.005" value="0.06" />
+              <details class="crystal-nested-collapsible">
+                <summary class="crystal-nested-summary">Cell outlines</summary>
+                <div class="crystal-option-body">
+                  <div class="laue-check-row">
+                    <label><input type="checkbox" id="show-cell-outline" checked /> Show unit cell outline</label>
+                    <label><input type="checkbox" id="show-all-outlines" /> Show all outlines</label>
+                  </div>
+                  <div class="tool-grid crystal-form-grid">
+                    <div class="tool-field">
+                      <label for="cell-line-thickness">Outline thickness (Å)</label>
+                      <input type="number" id="cell-line-thickness" step="any" min="0.005" value="0.06" />
+                    </div>
+                    <div class="tool-field">
+                      <label for="cell-line-color">Outline color</label>
+                      <input type="color" id="cell-line-color" value="#111827" />
+                    </div>
+                  </div>
                 </div>
-                <div class="tool-field">
-                  <label for="cell-line-color">Outline color</label>
-                  <input type="color" id="cell-line-color" value="#111827" />
-                </div>
-              </div>
+              </details>
 
-              <h3 class="laue-subheading">Axes</h3>
-              <div class="laue-check-row">
-                <label><input type="checkbox" id="show-lattice-vectors" checked /> Show lattice compass</label>
-                <label><input type="checkbox" id="show-vector-labels" /> Show labels</label>
-              </div>
-              <div class="tool-grid crystal-form-grid">
-                <div class="tool-field">
-                  <label for="lattice-compass-position">Compass position</label>
-                  <select id="lattice-compass-position">
-                    <option value="cell" selected>Unit cell axes</option>
-                    <option value="bottom-left">Bottom left overlay</option>
-                  </select>
+              <details class="crystal-nested-collapsible">
+                <summary class="crystal-nested-summary">Axes</summary>
+                <div class="crystal-option-body">
+                  <div class="laue-check-row">
+                    <label><input type="checkbox" id="show-lattice-vectors" checked /> Show lattice compass</label>
+                    <label><input type="checkbox" id="show-vector-labels" /> Show labels</label>
+                  </div>
+                  <div class="tool-grid crystal-form-grid">
+                    <div class="tool-field">
+                      <label for="lattice-compass-position">Compass position</label>
+                      <select id="lattice-compass-position">
+                        <option value="bottom-left" selected>Bottom left</option>
+                        <option value="cell">Unit cell axes</option>
+                      </select>
+                    </div>
+                    <div class="tool-field">
+                      <label for="lattice-arrow-stem-thickness">Stem thickness (Å)</label>
+                      <input type="number" id="lattice-arrow-stem-thickness" step="any" min="0.001" value="0.08" />
+                    </div>
+                    <div class="tool-field">
+                      <label for="lattice-arrow-head-width">Head width (Å)</label>
+                      <input type="number" id="lattice-arrow-head-width" step="any" min="0.001" value="0.25" />
+                    </div>
+                    <div class="tool-field">
+                      <label for="lattice-arrow-head-length">Head length (Å)</label>
+                      <input type="number" id="lattice-arrow-head-length" step="any" min="0.001" value="0.4" />
+                    </div>
+                    <div class="tool-field">
+                      <label for="lattice-label-font-size">Label font size</label>
+                      <input type="number" id="lattice-label-font-size" step="1" min="6" value="32" />
+                    </div>
+                  </div>
                 </div>
-                <div class="tool-field">
-                  <label for="lattice-arrow-stem-thickness">Stem thickness (Å)</label>
-                  <input type="number" id="lattice-arrow-stem-thickness" step="any" min="0.001" value="0.08" />
-                </div>
-                <div class="tool-field">
-                  <label for="lattice-arrow-head-width">Head width (Å)</label>
-                  <input type="number" id="lattice-arrow-head-width" step="any" min="0.001" value="0.25" />
-                </div>
-                <div class="tool-field">
-                  <label for="lattice-arrow-head-length">Head length (Å)</label>
-                  <input type="number" id="lattice-arrow-head-length" step="any" min="0.001" value="0.4" />
-                </div>
-                <div class="tool-field">
-                  <label for="lattice-label-font-size">Label font size</label>
-                  <input type="number" id="lattice-label-font-size" step="1" min="6" value="32" />
-                </div>
-              </div>
+              </details>
 
-              <h3 class="laue-subheading">Scene</h3>
-              <div class="tool-grid crystal-form-grid">
-                <div class="tool-field">
-                  <label for="projection-mode">View projection</label>
-                  <select id="projection-mode">
-                    <option value="orthographic">Orthographic</option>
-                    <option value="perspective">Perspective</option>
-                  </select>
+              <details class="crystal-nested-collapsible">
+                <summary class="crystal-nested-summary">Scene</summary>
+                <div class="crystal-option-body">
+                  <div class="tool-grid crystal-form-grid">
+                    <div class="tool-field">
+                      <label for="projection-mode">View projection</label>
+                      <select id="projection-mode">
+                        <option value="orthographic">Orthographic</option>
+                        <option value="perspective">Perspective</option>
+                      </select>
+                    </div>
+                    <div class="tool-field">
+                      <label for="background-color">Background</label>
+                      <input type="color" id="background-color" value="#ffffff" />
+                    </div>
+                    <label class="crystal-inline-check">
+                      <input type="checkbox" id="depth-fade-enabled" /> Depth fade
+                    </label>
+                    <div class="tool-field">
+                      <label for="depth-fade-start">Fade start</label>
+                      <input type="number" id="depth-fade-start" step="any" min="0" value="5" />
+                    </div>
+                    <div class="tool-field">
+                      <label for="depth-fade-end">Fade end</label>
+                      <input type="number" id="depth-fade-end" step="any" min="0" value="8" />
+                    </div>
+                  </div>
                 </div>
-                <div class="tool-field">
-                  <label for="background-color">Background</label>
-                  <input type="color" id="background-color" value="#ffffff" />
-                </div>
-                <label class="crystal-inline-check">
-                  <input type="checkbox" id="depth-fade-enabled" /> Depth fade
-                </label>
-                <div class="tool-field">
-                  <label for="depth-fade-start">Fade start</label>
-                  <input type="number" id="depth-fade-start" step="any" min="0" value="5" />
-                </div>
-                <div class="tool-field">
-                  <label for="depth-fade-end">Fade end</label>
-                  <input type="number" id="depth-fade-end" step="any" min="0" value="8" />
-                </div>
-              </div>
+              </details>
 
-              <h3 class="laue-subheading">Lighting</h3>
-              <div class="tool-grid crystal-form-grid">
-                <div class="tool-field">
-                  <label for="light-intensity">Light intensity</label>
-                  <input type="range" id="light-intensity" min="0" max="5" step="0.05" value="2" />
+              <details class="crystal-nested-collapsible">
+                <summary class="crystal-nested-summary">Scene lighting</summary>
+                <div class="crystal-option-body">
+                  <div class="tool-grid crystal-form-grid">
+                    <div class="tool-field">
+                      <label for="light-intensity">Light intensity</label>
+                      <input type="range" id="light-intensity" min="0" max="5" step="0.05" value="2" />
+                    </div>
+                    <div class="tool-field">
+                      <label for="light-color">Light color</label>
+                      <input type="color" id="light-color" value="#ffffff" />
+                    </div>
+                    <div class="tool-field">
+                      <label for="light-azimuth">Light azimuth (°)</label>
+                      <input type="range" id="light-azimuth" min="0" max="360" step="1" value="140" />
+                    </div>
+                    <div class="tool-field">
+                      <label for="light-elevation">Light elevation (°)</label>
+                      <input type="range" id="light-elevation" min="-90" max="90" step="1" value="30" />
+                    </div>
+                  </div>
                 </div>
-                <div class="tool-field">
-                  <label for="light-color">Light color</label>
-                  <input type="color" id="light-color" value="#ffffff" />
-                </div>
-                <div class="tool-field">
-                  <label for="light-azimuth">Light azimuth (°)</label>
-                  <input type="range" id="light-azimuth" min="0" max="360" step="1" value="140" />
-                </div>
-                <div class="tool-field">
-                  <label for="light-elevation">Light elevation (°)</label>
-                  <input type="range" id="light-elevation" min="-90" max="90" step="1" value="30" />
-                </div>
-              </div>
+              </details>
 
             </div>
           </details>
@@ -452,6 +486,8 @@
         </div>
         <div class="crystal-canvas-wrap">
           <canvas id="crystal-canvas" aria-label="Crystal unit cell rendering"></canvas>
+          <canvas class="crystal-corner-compass" id="crystal-corner-compass" role="img" aria-label="Lattice compass" hidden></canvas>
+          <aside class="crystal-atom-legend" id="crystal-atom-legend" aria-label="Atom legend" hidden></aside>
         </div>
         <div class="crystal-console-splitter" id="crystal-console-splitter" role="separator" aria-orientation="horizontal" aria-label="Resize viewer and console" tabindex="0"></div>
         <div class="crystal-console" aria-live="polite">
@@ -480,10 +516,11 @@
   <script src="../js/spacegroup-settings-data.js"></script>
   <script src="../js/spacegroup-engine.js"></script>
   <script src="../js/spacegroup-fields.js"></script>
-  <script src="../js/crystal-model.js?v=20261008-4"></script>
+  <script src="../js/crystal-model.js?v=20261218-3"></script>
+  <script src="../js/crystal-rendering.js?v=20261218-3"></script>
   <script src="../js/crystal-xr.js"></script>
   <script src="../js/cromer-mann-data.js"></script>
   <script src="../js/scattering-factors.js?v=20261008-3"></script>
-  <script src="../js/crystal-viewer.js?v=20261008-3"></script>
+  <script src="../js/crystal-viewer.js?v=20261218-3"></script>
 </body>
 </html>
