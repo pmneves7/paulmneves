@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Minesweeper on Penrose, Hat, Spectre and other tilings, with beginner through expert boards and classic chording controls." />
+  <meta name="description" content="Minesweeper on flat, hyperbolic and spherical tilings, including Penrose, Hat, Spectre, pentagons and kagome." />
   <title>Penrose minesweeper | Paul M. Neves</title>
   <link rel="canonical" href="https://paulmneves.com/games/penrose-minesweeper.html" />
   <link rel="icon" type="image/png" href="../media/favicon.png" />
@@ -30,8 +30,8 @@
     <header class="page-header">
       <h1>Penrose minesweeper</h1>
       <p class="lead">
-        Play minesweeper on Penrose, Hat and Spectre tilings, the eleven Archimedean tilings and
-        other grids. Two tiles are neighbours when they touch, including at a single point.
+        Play minesweeper on flat tilings, hyperbolic disks and rotatable globes.
+        Two tiles are neighbours when they touch, including at a single point.
         Hover over a tile to see which neighbours count toward its clue.
       </p>
     </header>
@@ -92,6 +92,9 @@
 
       <div class="ms-board-wrap" id="ms-board-wrap">
         <svg id="ms-board" class="ms-board" role="application" aria-label="Penrose minesweeper board" viewBox="0 0 100 100">
+          <circle id="ms-rim" r="1" fill="var(--card)" stroke="var(--ms-line)"
+            vector-effect="non-scaling-stroke" pointer-events="none" aria-hidden="true" style="display: none" />
+          <g id="ms-preview" opacity="0.3" pointer-events="none" aria-hidden="true"></g>
           <g id="ms-layer"></g>
           <g id="ms-highlight" class="ms-highlight"></g>
           <g id="ms-marks" class="ms-marks"></g>
@@ -140,7 +143,8 @@
           neighbour is revealed at once.</li>
         <li><strong>Hover</strong> a tile to outline all its neighbours, including where one tile’s
           corner meets the middle of another tile’s edge.</li>
-        <li><strong>Scroll</strong> to zoom, <strong>drag</strong> to pan.</li>
+        <li><strong>Scroll</strong> to zoom. <strong>Drag</strong> to pan flat boards and the
+          hyperbolic disk, or to rotate the globe. <strong>Fit</strong> restores the starting view.</li>
         <li><strong>Touch</strong> — tap to reveal, long press to flag, tap a number to chord,
           pinch to zoom. Or switch on <em>flag mode</em> and tap to flag.</li>
       </ul>
@@ -161,12 +165,23 @@
       </p>
       <h2>Lattices</h2>
       <p>
-        Eleven of the twenty are the <strong>Archimedean tilings</strong> — every edge-to-edge
-        tiling by regular polygons in which all vertices look alike — named by the polygons around a
+        The eleven <strong>Archimedean tilings</strong> are the edge-to-edge
+        tilings of the plane by regular polygons in which all vertices look alike, named by the polygons around a
         vertex, so <em>3.4.6.4</em> means triangle, square, hexagon, square.
       </p>
       <p>
-        The rest do not repeat. <strong>Penrose P3</strong> uses fat and thin rhombi and comes from
+        <strong>Hyperbolic pentagons</strong> meet four at a vertex in a finite patch of the
+        Poincaré disk. On the <strong>spherical pentagon</strong> board, three meet at a vertex
+        and twelve cover the globe. The kagome boards pair triangles with heptagons on the disk,
+        hexagons in the plane and pentagons on the globe.
+      </p>
+      <p>
+        <strong>Smaller and Smaller</strong> uses nested squares and right triangles inspired by
+        Escher’s inward construction. The bright triangles form the current puzzle. Zoom in for
+        the next ring or zoom out to return to a ring you’ve already played.
+      </p>
+      <p>
+        <strong>Penrose P3</strong> uses fat and thin rhombi and comes from
         de Bruijn's pentagrid; on a large board the ratio of the two approaches the golden ratio,
         φ ≈ 1.618. <strong>Penrose P2</strong> is the original kites and darts, grown by repeated
         subdivision, and its kite-to-dart ratio approaches φ as well. Widening the pentagrid to four
@@ -191,8 +206,8 @@
         that a mirror line stands vertical.
       </p>
       <p class="ms-rules-note">
-        Tiles per board are the same on every lattice, but the number of neighbours is not: it runs
-        from 6 on the hexagonal tiling to 13 on the pinwheel. Mine counts are set so that the
+        Each globe has a fixed number of tiles. The number of neighbours depends on the shape
+        of the tile and where it sits in the board. Mine counts are set so that the
         average number of mines <em>per clue</em> matches across lattices, which is what actually
         governs how hard a board is to read. On the square lattice that reproduces classic
         minesweeper's own densities almost exactly.
@@ -212,6 +227,9 @@
   <script src="../js/lattices-extra.js"></script>
   <script src="../js/lattices-hat.js"></script>
   <script src="../js/lattices-spectre.js"></script>
+  <script src="../js/lattices-curved.js"></script>
+  <script src="../js/lattices-inward.js"></script>
+  <script src="../js/minesweeper-camera.js"></script>
   <script src="../js/penrose-solver.js"></script>
   <script src="../js/penrose-minesweeper.js"></script>
 </body>

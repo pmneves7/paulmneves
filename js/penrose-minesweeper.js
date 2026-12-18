@@ -1,7 +1,4 @@
-/**
- * Minesweeper played on an aperiodic Penrose rhombus tiling.
- * Tiles are neighbours when they share at least one corner.
- */
+/** Minesweeper on flat, hyperbolic and spherical tilings. */
 (function () {
   "use strict";
 
@@ -50,6 +47,8 @@
   const mineReadout = document.getElementById("ms-mines");
   const timerReadout = document.getElementById("ms-timer");
   const boardSvg = document.getElementById("ms-board");
+  const boardRim = document.getElementById("ms-rim");
+  const previewLayer = document.getElementById("ms-preview");
   const boardWrap = document.getElementById("ms-board-wrap");
   const boardLayer = document.getElementById("ms-layer");
   const highlightLayer = document.getElementById("ms-highlight");
@@ -99,6 +98,11 @@
   const view = { cx: 0, cy: 0, upp: 1 };
   let bounds = null;
   let fitUpp = 1;
+  let camera = null;
+  let cameraFrame = 0;
+  let boardVersion = 0;
+  const inwardGames = new Map();
+  let inwardDepth = 0;
 
   /* ---------------------------------------------------------------- board */
 
@@ -112,9 +116,9 @@
   }
 
   function createTileShape(tile, className) {
-    const shape = document.createElementNS(SVG_NS, tile.path ? "path" : "polygon");
+    const shape = document.createElementNS(SVG_NS, tile.path !== undefined ? "path" : "polygon");
     shape.setAttribute("class", className);
-    if (tile.path) shape.setAttribute("d", tile.path);
+    if (tile.path !== undefined) shape.setAttribute("d", tile.path);
     else shape.setAttribute("points", pointsAttr(tile));
     return shape;
   }
@@ -129,6 +133,24 @@
     neighbors = tiling.neighbors;
     bounds = tiling.bounds;
     tileCount = tiles.length;
+    camera = tiling.geometry ? window.MinesweeperCamera[tiling.geometry](tiles) : null;
+    boardRim.style.display = camera ? "" : "none";
+    boardSvg.setAttribute("aria-label", currentLattice().name + " Minesweeper board");
+    boardWrap.dataset.geometry = tiling.geometry || "plane";
+    previewLayer.replaceChildren();
+    if (currentLattice().inward) {
+      for (let offset = inwardDepth ? -1 : 1; offset <= 9; offset += 1) {
+        if (offset === 0) continue;
+        const ring = document.createElementNS(SVG_NS, "g");
+        ring.setAttribute("transform", "scale(" + 2 ** -offset + ")");
+        for (const tile of tiles) {
+          const shape = createTileShape(tile, "ms-tile-shape");
+          shape.style.fill = "var(--ms-hidden-" + tile.shape + ")";
+          ring.appendChild(shape);
+        }
+        previewLayer.appendChild(ring);
+      }
+    }
 
     hoveredId = -1;
     while (highlightLayer.firstChild) highlightLayer.removeChild(highlightLayer.firstChild);
@@ -139,6 +161,7 @@
     for (let i = 0; i < tileCount; i += 1) tileMarks.push([]);
     const fragment = document.createDocumentFragment();
     for (const tile of tiles) {
+      if (camera) Object.assign(tile, camera.project(tile));
       const group = document.createElementNS(SVG_NS, "g");
       group.setAttribute("class", "ms-tile ms-s" + tile.shape);
       group.setAttribute("data-id", String(tile.id));
@@ -149,6 +172,18 @@
     boardLayer.appendChild(fragment);
   }
 
+  function projectBoard() {
+    if (!camera) return;
+    for (const tile of tiles) {
+      Object.assign(tile, camera.project(tile));
+      tileEls[tile.id].firstChild.setAttribute("d", tile.path);
+      for (const node of tileMarks[tile.id]) positionMark(node, tile);
+    }
+    const previous = hoveredId;
+    hoveredId = -1;
+    if (previous >= 0) setHover(previous);
+  }
+
   // Numbers, flags and mines are drawn in a layer above the hover highlight, so
   // the highlight can be as strong as it likes without washing them out.
   function clearMarks(id) {
@@ -157,8 +192,25 @@
     marks.length = 0;
   }
 
-  function addMark(id, node) {
+  function positionMark(node, tile) {
+    node.style.display = tile.markVisible === false ? "none" : "";
+    if (tile.markVisible === false) return;
+    const curved = Boolean(camera);
+    if (node.localName === "text") {
+      node.setAttribute("x", tile.labelX.toFixed(7));
+      node.setAttribute("y", tile.labelY.toFixed(7));
+      const size = tile.inradius * 1.15;
+      node.setAttribute("font-size", (curved ? Math.min(size, 32 * view.upp) : size).toFixed(7));
+    } else {
+      const scale = tile.inradius * (node.classList.contains("ms-flag") ? 1.12 : 1);
+      const size = curved ? Math.min(scale, 26 * view.upp) : scale;
+      node.setAttribute("transform", "translate(" + tile.labelX.toFixed(7) + " " + tile.labelY.toFixed(7) + ") scale(" + size.toFixed(7) + ")");
+    }
+  }
+
+  function addMark(id, node, tile) {
     node.setAttribute("data-id", String(id));
+    positionMark(node, tile);
     tileMarks[id].push(node);
     marksLayer.appendChild(node);
   }
@@ -166,18 +218,13 @@
   function addNumber(id, tile, value) {
     const text = document.createElementNS(SVG_NS, "text");
     text.setAttribute("class", "ms-number ms-number-" + value);
-    text.setAttribute("x", tile.labelX.toFixed(4));
-    text.setAttribute("y", tile.labelY.toFixed(4));
-    text.setAttribute("font-size", (tile.inradius * 1.15).toFixed(4));
     text.textContent = String(value);
-    addMark(id, text);
+    addMark(id, text, tile);
   }
 
   function addFlag(id, tile, wrong) {
-    const s = tile.inradius * 1.12;
     const flag = document.createElementNS(SVG_NS, "g");
     flag.setAttribute("class", "ms-flag" + (wrong ? " is-wrong" : ""));
-    flag.setAttribute("transform", "translate(" + tile.labelX.toFixed(4) + " " + tile.labelY.toFixed(4) + ") scale(" + s.toFixed(4) + ")");
 
     const pole = document.createElementNS(SVG_NS, "path");
     pole.setAttribute("class", "ms-flag-pole");
@@ -195,14 +242,12 @@
       cross.setAttribute("d", "M-0.62 -0.62 L0.62 0.62 M0.62 -0.62 L-0.62 0.62");
       flag.appendChild(cross);
     }
-    addMark(id, flag);
+    addMark(id, flag, tile);
   }
 
   function addMine(id, tile, hit) {
-    const s = tile.inradius;
     const mine = document.createElementNS(SVG_NS, "g");
     mine.setAttribute("class", "ms-mine" + (hit ? " is-hit" : ""));
-    mine.setAttribute("transform", "translate(" + tile.labelX.toFixed(4) + " " + tile.labelY.toFixed(4) + ") scale(" + s.toFixed(4) + ")");
 
     const spikes = document.createElementNS(SVG_NS, "path");
     spikes.setAttribute("class", "ms-mine-spikes");
@@ -221,7 +266,7 @@
     glint.setAttribute("r", "0.12");
     mine.appendChild(glint);
 
-    addMark(id, mine);
+    addMark(id, mine, tile);
   }
 
   function paintTile(id) {
@@ -286,6 +331,11 @@
       "viewBox",
       (view.cx - w / 2).toFixed(4) + " " + (view.cy - h / 2).toFixed(4) + " " + w.toFixed(4) + " " + h.toFixed(4)
     );
+    if (camera) {
+      for (const tile of tiles) {
+        for (const node of tileMarks[tile.id]) positionMark(node, tile);
+      }
+    }
   }
 
   function computeFitUpp() {
@@ -300,6 +350,10 @@
     view.upp = fitUpp;
     view.cx = (bounds.minX + bounds.maxX) / 2;
     view.cy = (bounds.minY + bounds.maxY) / 2;
+    if (camera) {
+      camera.reset();
+      projectBoard();
+    }
     applyView();
   }
 
@@ -310,6 +364,10 @@
   }
 
   function zoomAbout(userX, userY, factor) {
+    if (currentLattice().inward) {
+      zoomInward(factor);
+      return;
+    }
     const target = Math.min(fitUpp * 1.05, Math.max(fitUpp / MAX_ZOOM, view.upp / factor));
     const k = target / view.upp;
     view.cx = userX + (view.cx - userX) * k;
@@ -374,7 +432,7 @@
   }
 
   function announce(message) {
-    statusLine.textContent = message;
+    statusLine.textContent = (currentLattice().inward ? "Ring " + (inwardDepth + 1) + " · " : "") + message;
   }
 
   function placeMines(firstId) {
@@ -407,7 +465,9 @@
     generating = true;
     generatingBanner.hidden = false;
     boardWrap.classList.add("is-generating");
+    const version = boardVersion;
     window.setTimeout(() => {
+      if (version !== boardVersion) return;
       const result = placeMines(firstId);
       generating = false;
       generatingBanner.hidden = true;
@@ -558,6 +618,7 @@
     overlayFace.textContent = face;
     overlayTitle.textContent = title;
     overlayBody.textContent = body;
+    overlayButton.textContent = currentLattice().inward && gameWon ? "Next ring" : "Play again";
     overlay.hidden = false;
   }
 
@@ -628,10 +689,20 @@
   }
 
   function panBy(drag, event) {
-    view.cx -= (event.clientX - drag.x) * view.upp;
-    view.cy -= (event.clientY - drag.y) * view.upp;
-    clampCenter();
-    applyView();
+    if (camera) {
+      const from = clientToUser(drag.x, drag.y);
+      const to = clientToUser(event.clientX, event.clientY);
+      camera.drag([from.x, from.y], [to.x, to.y]);
+      if (!cameraFrame) cameraFrame = window.requestAnimationFrame(() => {
+        cameraFrame = 0;
+        projectBoard();
+      });
+    } else if (!currentLattice().inward) {
+      view.cx -= (event.clientX - drag.x) * view.upp;
+      view.cy -= (event.clientY - drag.y) * view.upp;
+      clampCenter();
+      applyView();
+    }
     drag.x = event.clientX;
     drag.y = event.clientY;
   }
@@ -789,7 +860,7 @@
   /* --------------------------------------------------------------- setup */
 
   // Deliberate menu order, rather than whichever file registered first.
-  const GROUP_ORDER = ["Quasicrystals", "Archimedean tilings", "Other non-periodic"];
+  const GROUP_ORDER = ["Quasicrystals", "Archimedean tilings", "Hyperbolic", "Spherical", "Other non-periodic"];
 
   function populateLattices() {
     const groups = new Map();
@@ -837,6 +908,7 @@
   function refreshDifficultyLabels() {
     const lattice = currentLattice();
     const sizes = presetSizes(lattice);
+    customTilesInput.closest(".tool-field").style.display = lattice.fixedTiles ? "none" : "";
     for (const option of difficultySelect.options) {
       const preset = DIFFICULTIES[option.value];
       if (!preset) continue;
@@ -852,32 +924,33 @@
       const preset = DIFFICULTIES[key];
       return { tiles: preset.tiles, mines: minesForPreset(preset, currentLattice()) };
     }
+    const fixedTiles = currentLattice().fixedTiles;
     let wantTiles = Math.round(Number(customTilesInput.value));
     if (!Number.isFinite(wantTiles)) wantTiles = 400;
-    wantTiles = Math.min(MAX_TILES, Math.max(MIN_TILES, wantTiles));
+    wantTiles = fixedTiles || Math.min(MAX_TILES, Math.max(MIN_TILES, wantTiles));
     let wantMines = Math.round(Number(customMinesInput.value));
     if (!Number.isFinite(wantMines)) {
       wantMines = minesForPreset({ minesPerClue: 1.24 }, currentLattice(), wantTiles);
     }
     wantMines = Math.min(wantTiles - 1, Math.max(1, wantMines));
-    customTilesInput.value = String(wantTiles);
+    if (!fixedTiles) customTilesInput.value = String(wantTiles);
     customMinesInput.value = String(wantMines);
     return { tiles: wantTiles, mines: wantMines };
   }
 
   function updateCustomDensity() {
-    const wantTiles = Math.max(1, Math.round(Number(customTilesInput.value) || 0));
+    const wantTiles = currentLattice().fixedTiles || Math.max(1, Math.round(Number(customTilesInput.value) || 0));
     const wantMines = Math.max(0, Math.round(Number(customMinesInput.value) || 0));
     customMinesInput.max = String(Math.max(1, wantTiles - 1));
     const density = Math.min(100, (wantMines / wantTiles) * 100);
     customDensityOutput.textContent = density.toFixed(1) + "% mine density";
   }
 
-  function newGame() {
-    const setup = readDifficulty();
+  function loadBoard(setup, saved) {
+    boardVersion += 1;
     hideOverlay();
     stopTimer();
-    elapsedMs = 0;
+    elapsedMs = saved?.elapsedMs || 0;
     startTime = 0;
 
     buildBoard(setup.tiles);
@@ -885,30 +958,72 @@
     const wanted = preset ? minesForPreset(preset, currentLattice(), tileCount) : setup.mines;
     mineCount = Math.min(wanted, tileCount - 1);
 
-    mines = new Uint8Array(tileCount);
-    counts = new Uint8Array(tileCount);
-    revealed = new Uint8Array(tileCount);
-    flagged = new Uint8Array(tileCount);
-    minesPlaced = false;
+    mines = saved?.mines || new Uint8Array(tileCount);
+    counts = saved?.counts || new Uint8Array(tileCount);
+    revealed = saved?.revealed || new Uint8Array(tileCount);
+    flagged = saved?.flagged || new Uint8Array(tileCount);
+    minesPlaced = saved?.minesPlaced || false;
     generating = false;
     generatingBanner.hidden = true;
-    gameOver = false;
-    gameWon = false;
-    revealedCount = 0;
-    flagCount = 0;
-    hitId = -1;
+    gameOver = saved?.gameOver || false;
+    gameWon = saved?.gameWon || false;
+    revealedCount = saved?.revealedCount || 0;
+    flagCount = saved?.flagCount || 0;
+    hitId = saved?.hitId ?? -1;
 
-    boardWrap.classList.remove("is-over");
+    boardWrap.classList.toggle("is-over", gameOver);
     boardWrap.classList.remove("is-generating");
-    setFace("idle");
+    setFace(gameOver ? (gameWon ? "won" : "lost") : "idle");
+    if (saved) paintAll();
+    if (minesPlaced && !gameOver) startTimer();
     updateReadouts();
     fitView();
-    announce(currentLattice().name + " — " + tileCount + " tiles, " + mineCount +
-      " mines (" + ((100 * mineCount) / tileCount).toFixed(1) + "%). Click any tile to start.");
+    if (currentLattice().inward) {
+      const state = gameOver ? (gameWon ? "Cleared." : "Mine hit.") : tileCount + " triangles, " + mineCount + " mines.";
+      announce(state + " Zoom toward the centre for the next ring.");
+    } else {
+      const controls = camera ? (boardWrap.dataset.geometry === "spherical" ? " Drag to rotate the globe." : " Drag to pan inside the disk.") : "";
+      announce(currentLattice().name + " — " + tileCount + " tiles, " + mineCount +
+        " mines (" + ((100 * mineCount) / tileCount).toFixed(1) + "%). Click any tile to start." + controls);
+    }
+  }
+
+  function newGame() {
+    resetPointerState();
+    inwardDepth = 0;
+    inwardGames.clear();
+    loadBoard(readDifficulty());
+  }
+
+  function moveInward(depth) {
+    if (timerId) tick();
+    inwardGames.set(inwardDepth, {
+      elapsedMs, mines, counts, revealed, flagged, minesPlaced, gameOver, gameWon, revealedCount, flagCount, hitId
+    });
+    inwardDepth = depth;
+    loadBoard(readDifficulty(), inwardGames.get(depth));
+  }
+
+  function zoomInward(factor) {
+    if (generating) return;
+    let ratio = view.upp / fitUpp / Math.max(0.125, Math.min(8, factor));
+    let depth = inwardDepth;
+    while (ratio <= 0.5) {
+      ratio *= 2;
+      depth += 1;
+    }
+    while (ratio > 1 && depth > 0) {
+      ratio /= 2;
+      depth -= 1;
+    }
+    if (depth !== inwardDepth) moveInward(depth);
+    view.upp = fitUpp * Math.min(1, ratio);
+    applyView();
   }
 
   latticeSelect.addEventListener("change", () => {
     refreshDifficultyLabels();
+    updateCustomDensity();
     newGame();
   });
 
@@ -925,7 +1040,14 @@
   });
   newGameButton.addEventListener("click", newGame);
   faceButton.addEventListener("click", newGame);
-  overlayButton.addEventListener("click", newGame);
+  overlayButton.addEventListener("click", () => {
+    if (currentLattice().inward) {
+      if (gameWon) moveInward(inwardDepth + 1);
+      else loadBoard(readDifficulty());
+    } else {
+      newGame();
+    }
+  });
   overlayClose.addEventListener("click", hideOverlay);
 
   boardSvg.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -954,7 +1076,8 @@
         fitView();
         return;
       }
-      zoomAbout(view.cx, view.cy, mode === "in" ? 1.35 : 1 / 1.35);
+      const step = currentLattice().inward ? 2 : 1.35;
+      zoomAbout(view.cx, view.cy, mode === "in" ? step : 1 / step);
     });
   });
 
