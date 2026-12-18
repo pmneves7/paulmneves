@@ -1,7 +1,7 @@
 const NEWS_ITEMS = [
   {
     date: "October 2026",
-    content: `Thank you to the Swiss Neutron Science Society for honoring me with the <a href="https://www.neutronscience.ch/young_scientist_prize/winners">2026 Young Scientist Award</a> for my thesis work, partly undertaken at the Swiss Spallation Neutron Source! See the <a href="https://lnkd.in/p/eEPYZUdf">LinkedIn announcement</a>.`,
+    content: `Thank you to the Swiss Neutron Science Society for honoring me with the <a href="https://www.neutronscience.ch/young_scientist_prize/winners">2026 Young Scientist Award</a> for my thesis work, partly undertaken at the Swiss Spallation Neutron Source! See the <a href="https://lnkd.in/p/eEPYZUdf">LinkedIn announcement</a> and my <a href="https://www.neutronscience.ch/clubdesk/fileservlet?type=file&amp;id=1000145&amp;s=djEtmY605wKRyM5ZK24hzq3Gn7vf8a1uq_ps0oSYqcjxKIo=#page=8">Swiss Neutron News article</a> and <a href="https://www.neutronscience.ch/clubdesk/fileservlet?type=file&amp;id=1000145&amp;s=djEtmY605wKRyM5ZK24hzq3Gn7vf8a1uq_ps0oSYqcjxKIo=#page=1">cover art</a>.`,
   },
   {
     date: "September 2026",
