@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Build and export interactive Wulff shapes from crystal symmetry and surface energies." />
+  <title>Wulff construction | Paul M. Neves</title>
+  <link rel="canonical" href="https://paulmneves.com/tools/wulff-construction.html" />
+  <link rel="icon" type="image/png" href="../media/favicon.png" />
+  <link rel="stylesheet" href="../css/site.css?v=20261218-3" />
+  <link rel="stylesheet" href="../css/wulff-construction.css" />
+</head>
+<body class="laue-page wulff-page">
+  <header>
+    <nav aria-label="Main navigation">
+      <a class="site-title" href="../index.html">Paul M. Neves</a>
+      <div class="nav-links">
+        <a href="../index.html#biography">Biography</a>
+        <a href="../research.html">Research</a>
+        <a href="../publications.html">Publications</a>
+        <a href="../news.html">News</a>
+        <a href="../gallery.html">Gallery</a>
+        <a href="../tools.html" aria-current="page">Tools</a>
+        <a href="../games.html">Games</a>
+        <a href="../index.html#contact">Contact</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="wulff-main">
+    <header class="page-header">
+      <h1>Wulff construction</h1>
+      <p class="lead">Build an equilibrium crystal shape from a unit cell, space-group symmetry, and surface energies.</p>
+      <p class="tool-disclaimer">
+        <strong>Disclaimer:</strong> These tools are experimental and may still have bugs/errors.
+        If you spot one, please <a href="../index.html#contact">tell me</a>!
+      </p>
+    </header>
+
+    <div class="wulff-layout">
+      <div class="wulff-settings tool-panel tool-panel-wide">
+        <section aria-labelledby="wulff-cell-heading">
+          <div class="wulff-section-heading">
+            <h2 id="wulff-cell-heading">Crystal</h2>
+            <input type="file" id="wulff-cif" accept=".cif,chemical/x-cif,text/plain" hidden />
+            <button type="button" class="laue-mode-btn" id="wulff-import">Load CIF…</button>
+          </div>
+          <p class="wulff-import-status" id="wulff-cif-status" role="status"></p>
+          <div class="wulff-cell-grid" id="wulff-cell-fields">
+            <div class="tool-field">
+              <label for="wulff-a">a (Å)</label>
+              <input type="number" id="wulff-a" step="any" value="3.6" />
+            </div>
+            <div class="tool-field">
+              <label for="wulff-b">b (Å)</label>
+              <input type="number" id="wulff-b" step="any" value="3.6" />
+            </div>
+            <div class="tool-field">
+              <label for="wulff-c">c (Å)</label>
+              <input type="number" id="wulff-c" step="any" value="3.6" />
+            </div>
+            <div class="tool-field">
+              <label for="wulff-alpha">α (°)</label>
+              <input type="number" id="wulff-alpha" step="any" value="90" />
+            </div>
+            <div class="tool-field">
+              <label for="wulff-beta">β (°)</label>
+              <input type="number" id="wulff-beta" step="any" value="90" />
+            </div>
+            <div class="tool-field">
+              <label for="wulff-gamma">γ (°)</label>
+              <input type="number" id="wulff-gamma" step="any" value="90" />
+            </div>
+          </div>
+          <div class="tool-field">
+            <label for="wulff-spacegroup">Space group <span>Symbol or number</span></label>
+            <input type="text" id="wulff-spacegroup" value="F m -3 m" placeholder="e.g. P 63/m m c or 194" spellcheck="false" />
+          </div>
+          <div class="tool-field" id="wulff-setting-field" hidden>
+            <label for="wulff-setting">Crystallographic setting</label>
+            <select id="wulff-setting"></select>
+          </div>
+        </section>
+
+        <section aria-labelledby="wulff-surfaces-heading">
+          <div class="wulff-section-heading">
+            <h2 id="wulff-surfaces-heading">Surface energies</h2>
+            <button type="button" class="laue-mode-btn" id="wulff-example">Load example</button>
+          </div>
+          <p class="wulff-note" id="wulff-surface-help">Use one plane per symmetry-equivalent family and consistent energy units. Once the shape is closed, edit Area (%) to fit relative energies.</p>
+          <table class="wulff-surfaces" aria-describedby="wulff-surface-help">
+            <thead>
+              <tr><th scope="col">Plane (hkl)</th><th scope="col">Energy γ</th><th scope="col">Area (%)</th><th><span class="wulff-sr">Remove</span></th></tr>
+            </thead>
+            <tbody id="wulff-surface-rows"></tbody>
+          </table>
+          <div class="wulff-table-footer">
+            <div class="wulff-surface-actions">
+              <button type="button" class="laue-mode-btn" id="wulff-add">+ Add surface</button>
+              <button type="button" class="laue-mode-btn" id="wulff-clear">Clear surfaces</button>
+            </div>
+            <span class="wulff-note" id="wulff-example-note">Illustrative energies</span>
+          </div>
+          <p class="wulff-note wulff-area-status" id="wulff-area-status" role="status"></p>
+        </section>
+      </div>
+
+      <section class="wulff-viewer" aria-labelledby="wulff-view-heading">
+        <div class="wulff-toolbar">
+          <div class="wulff-section-heading">
+            <h2 id="wulff-view-heading">Wulff shape</h2>
+            <div class="wulff-view-options">
+              <button type="button" class="laue-mode-btn" id="wulff-reset">Reset view</button>
+              <label for="wulff-export-format" class="wulff-sr">Figure format</label>
+              <select id="wulff-export-format">
+                <option value="png">PNG</option>
+                <option value="svg">SVG</option>
+                <option value="pdf">PDF</option>
+              </select>
+              <button type="button" class="button primary" id="wulff-export">Download PNG</button>
+            </div>
+          </div>
+          <div class="wulff-view-options">
+            <label class="wulff-check">Projection
+              <select id="wulff-projection">
+                <option value="orthographic">Orthographic</option>
+                <option value="perspective">Perspective</option>
+              </select>
+            </label>
+            <label class="wulff-check">Key
+              <select id="wulff-key-mode">
+                <option value="legend">Legend</option>
+                <option value="area">Area scale</option>
+                <option value="none">Hidden</option>
+              </select>
+            </label>
+            <label class="wulff-check"><input type="checkbox" id="wulff-labels" /> Face labels</label>
+            <label class="wulff-check wulff-opacity">Face opacity
+              <input type="range" id="wulff-opacity" min="0" max="100" step="1" value="100" />
+              <output id="wulff-opacity-value" for="wulff-opacity">100%</output>
+            </label>
+            <div class="wulff-zoom" role="group" aria-label="Zoom">
+              <button type="button" class="laue-mode-btn" id="wulff-zoom-out" aria-label="Zoom out">−</button>
+              <button type="button" class="laue-mode-btn" id="wulff-zoom-in" aria-label="Zoom in">+</button>
+            </div>
+          </div>
+        </div>
+        <div class="wulff-stage">
+          <div class="wulff-plot">
+            <canvas id="wulff-canvas" aria-label="Interactive 3D Wulff shape" aria-describedby="wulff-view-help wulff-keyboard-help" tabindex="0"></canvas>
+            <p class="wulff-empty" id="wulff-empty" role="status" hidden></p>
+          </div>
+          <aside class="wulff-key" id="wulff-key" aria-labelledby="wulff-key-heading" hidden>
+            <h3 id="wulff-key-heading">Surface energy γ</h3>
+            <div class="wulff-key-body">
+              <div class="wulff-area-bar" id="wulff-area-bar" aria-hidden="true" hidden></div>
+              <ul id="wulff-key-items"></ul>
+            </div>
+          </aside>
+          <div class="wulff-face-editor" id="wulff-face-editor" hidden>
+            <label for="wulff-face-color" id="wulff-face-label">Face color</label>
+            <input type="color" id="wulff-face-color" />
+            <button type="button" class="laue-mode-btn" id="wulff-face-reset">Use family color</button>
+          </div>
+        </div>
+        <div class="wulff-view-footer">
+          <p id="wulff-view-help">Drag to rotate · Scroll to zoom · Click a face to recolor it</p>
+          <p id="wulff-shape-status" role="status"></p>
+        </div>
+        <p class="wulff-sr" id="wulff-keyboard-help">Use arrow keys to rotate, plus or minus to zoom, and Enter to select the center face.</p>
+      </section>
+    </div>
+
+    <p class="wulff-method">The distance of each plane from the Wulff point is proportional to its surface energy. Enter opposite planes separately when they are symmetry-inequivalent, as in polar crystals. <a href="https://journals.iucr.org/b/issues/2026/01/00/bal5003/">Construction method</a></p>
+    <p class="back-link-panel"><a href="../tools.html">← Back to tools</a></p>
+  </main>
+
+  <footer>© <span id="year"></span> Paul M. Neves. All rights reserved.</footer>
+
+  <script src="../js/site.js"></script>
+  <script src="../js/cif-parser.js"></script>
+  <script src="../js/space-groups-data.js"></script>
+  <script src="../js/spacegroup-settings-data.js"></script>
+  <script src="../js/spacegroup-engine.js"></script>
+  <script src="../js/laue-math.js"></script>
+  <script src="../js/laue-intensity.js"></script>
+  <script src="../js/wulff-geometry.js"></script>
+  <script src="../js/wulff-inverse.js"></script>
+  <script src="../js/wulff-figure.js"></script>
+  <script src="../js/wulff-construction.js"></script>
+</body>
+</html>

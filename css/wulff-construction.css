@@ -1,0 +1,529 @@
+.wulff-main {
+  max-width: 1540px;
+  padding-top: 1.4rem;
+}
+
+.wulff-main .page-header {
+  margin: 0 0 0.9rem;
+  padding: 1.15rem 1.35rem;
+}
+
+.wulff-main .lead {
+  max-width: none;
+}
+
+.wulff-layout {
+  display: grid;
+  grid-template-columns: minmax(21rem, 0.8fr) minmax(0, 1.65fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.wulff-settings,
+.wulff-viewer {
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  padding: 1.1rem;
+}
+
+.wulff-settings section {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.wulff-settings section + section {
+  border-top: 1px solid var(--border);
+  margin-top: 1rem;
+  padding-top: 0.95rem;
+}
+
+.wulff-section-heading,
+.wulff-table-footer,
+.wulff-view-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+}
+
+.wulff-section-heading h2,
+.wulff-toolbar h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+
+.wulff-note,
+.wulff-import-status,
+.wulff-view-footer,
+.wulff-method {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.wulff-note,
+.wulff-import-status {
+  margin: 0.45rem 0;
+}
+
+.wulff-import-status:empty,
+.wulff-area-status:empty {
+  display: none;
+}
+
+.wulff-import-status.wulff-error,
+.wulff-area-status.wulff-error,
+.wulff-view-footer .wulff-error {
+  color: #962b2b;
+}
+
+.wulff-import-status {
+  overflow-wrap: anywhere;
+}
+
+.wulff-cell-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin-top: 0.65rem;
+}
+
+.wulff-settings .tool-field {
+  margin-bottom: 0.55rem;
+}
+
+.wulff-settings .tool-field:last-child {
+  margin-bottom: 0;
+}
+
+.wulff-settings .wulff-cell-grid .tool-field {
+  margin-bottom: 0.1rem;
+}
+
+.wulff-cell-grid + .tool-field {
+  margin-top: 0.6rem;
+}
+
+.wulff-settings .tool-field label {
+  font-size: 0.85rem;
+  margin-bottom: 0.2rem;
+}
+
+.wulff-settings .tool-field label span {
+  color: var(--muted);
+  font-weight: normal;
+  margin-left: 0.25rem;
+}
+
+.wulff-settings input:not([type=file], [type=color]),
+.wulff-settings select,
+.wulff-toolbar select {
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  padding: 0.28rem 0.45rem;
+  height: 2rem;
+  font: inherit;
+  font-size: 0.89rem;
+  color: var(--text);
+  background: var(--card);
+}
+
+.wulff-surfaces {
+  width: 100%;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.88rem;
+  border-collapse: collapse;
+}
+
+.wulff-surfaces th {
+  text-align: left;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.wulff-surfaces th:nth-child(1) { width: 39%; }
+.wulff-surfaces th:nth-child(2) { width: 29%; }
+.wulff-surfaces th:nth-child(4) { width: 2rem; }
+
+.wulff-surfaces :is(td, th) {
+  padding: 0.18rem 0.25rem 0.18rem 0;
+}
+
+.wulff-surfaces input {
+  min-width: 0;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.wulff-surfaces .wulff-row-area {
+  appearance: textfield;
+}
+
+.wulff-row-area::-webkit-inner-spin-button,
+.wulff-row-area::-webkit-outer-spin-button {
+  appearance: none;
+}
+
+.wulff-row-area:disabled {
+  background: var(--bg);
+}
+
+.wulff-plane-field {
+  display: flex;
+  align-items: center;
+  gap: 0.36rem;
+}
+
+.wulff-plane-field input[type="color"],
+.wulff-face-editor input[type="color"] {
+  flex: 0 0 1.5rem;
+  width: 1.5rem;
+  height: 1.65rem;
+  padding: 0.12rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+.wulff-plane-field input[type="color"]::-webkit-color-swatch-wrapper,
+.wulff-face-editor input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.wulff-plane-field input[type="color"]::-webkit-color-swatch,
+.wulff-face-editor input[type="color"]::-webkit-color-swatch {
+  border-radius: 0.13rem;
+  border: 0;
+}
+
+.wulff-swatch {
+  display: inline-block;
+  flex: 0 0 0.65rem;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 0.16rem;
+  background: var(--swatch, var(--border));
+}
+
+.wulff-remove {
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+  width: 1.75rem;
+  height: 1.8rem;
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+
+.wulff-remove:hover {
+  background: #f5eeee;
+  color: #962b2b;
+}
+
+.wulff-table-footer {
+  margin-top: 0.65rem;
+}
+
+.wulff-surface-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.wulff-viewer {
+  position: sticky;
+  top: calc(var(--laue-sticky-top) + 0.25rem);
+  margin: 0;
+  padding: 0.75rem;
+}
+
+.wulff-toolbar {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0 0 0.65rem;
+}
+
+.wulff-view-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.48rem;
+  font-size: 0.84rem;
+}
+
+.wulff-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0.25rem;
+}
+
+.wulff-check input {
+  accent-color: var(--accent);
+}
+
+.wulff-opacity input {
+  width: clamp(3.75rem, 6vw, 5.5rem);
+  margin: 0;
+}
+
+.wulff-opacity output {
+  min-width: 3.1em;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wulff-view-options .button {
+  padding: 0.35rem 0.65rem;
+  border-radius: 0.4rem;
+  font-family: inherit;
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.wulff-zoom {
+  display: flex;
+  gap: 0.16rem;
+}
+
+.wulff-zoom button {
+  min-width: 1.75rem;
+  padding-inline: 0.25rem;
+}
+
+.wulff-view-options button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.wulff-stage {
+  position: relative;
+  display: flex;
+  gap: 0.65rem;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+
+.wulff-plot {
+  position: relative;
+  min-width: 0;
+  flex: 1 1 0;
+  height: clamp(24rem, 61vh, 41rem);
+}
+
+#wulff-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0.6rem;
+  cursor: grab;
+  touch-action: none;
+}
+
+#wulff-canvas:active {
+  cursor: grabbing;
+}
+
+#wulff-canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.wulff-empty {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: grid;
+  place-content: center;
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.wulff-key {
+  align-self: center;
+  flex: 0 0 auto;
+  width: 9.75rem;
+  max-height: clamp(22rem, 57vh, 39rem);
+  overflow: auto;
+  margin-right: 0.5rem;
+  padding: 0.65rem 0.55rem;
+}
+
+.wulff-key h3 {
+  font-size: 0.8rem;
+  margin: 0 0 0.4rem;
+  white-space: nowrap;
+}
+
+.wulff-key-body,
+.wulff-key li {
+  display: flex;
+  gap: 0.42rem;
+  align-items: center;
+}
+
+.wulff-key-body {
+  align-items: stretch;
+}
+
+.wulff-key ul {
+  flex: 1;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.wulff-key li {
+  min-height: 1.55rem;
+  font-size: 0.83rem;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.wulff-key li span:last-child {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.wulff-key li span:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+
+.wulff-area-bar {
+  display: flex;
+  flex-direction: column;
+  width: 0.65rem;
+  min-height: 7rem;
+  overflow: hidden;
+  border-radius: 0.16rem;
+}
+
+.wulff-stage [hidden],
+.wulff-settings [hidden],
+.wulff-face-editor[hidden] {
+  display: none;
+}
+
+.wulff-view-footer {
+  min-height: 2rem;
+  min-width: 0;
+  margin: 0.35rem 0 0;
+}
+
+.wulff-view-footer p {
+  margin: 0;
+}
+
+.wulff-face-editor {
+  position: absolute;
+  top: 0.55rem;
+  left: 0.55rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+  max-width: calc(100% - 1.1rem);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  padding: 0.25rem 0.45rem;
+}
+
+.wulff-face-editor button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+#wulff-shape-status {
+  font-variant-numeric: tabular-nums;
+}
+
+.wulff-method {
+  margin: 0.85rem 0;
+  padding: 0.6rem 0.85rem;
+  background: var(--panel-strong);
+  border-radius: 0.55rem;
+}
+
+.wulff-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 920px) {
+  .wulff-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wulff-viewer {
+    position: static;
+  }
+}
+
+@media (max-width: 560px) {
+  .wulff-main {
+    padding-inline: 0.7rem;
+  }
+
+  .wulff-settings input:not([type=file], [type=color]),
+  .wulff-settings select {
+    font-size: 1rem;
+  }
+
+  .wulff-stage {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .wulff-plot {
+    flex: auto;
+    height: clamp(18rem, 85vw, 27rem);
+  }
+
+  .wulff-key {
+    margin: 0;
+    width: 100%;
+    max-height: none;
+    padding: 0 0.75rem 0.65rem;
+  }
+
+  .wulff-key-body {
+    flex-direction: column;
+  }
+
+  .wulff-key ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 0.8rem;
+  }
+
+  .wulff-area-bar {
+    flex-direction: row;
+    width: auto;
+    height: 0.55rem;
+    min-height: 0;
+  }
+}
