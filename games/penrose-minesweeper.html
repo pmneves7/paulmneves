@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Minesweeper played on an aperiodic Penrose rhombus tiling, with beginner through expert boards and classic chording controls." />
+  <meta name="description" content="Minesweeper on Penrose, Hat, Spectre and other tilings, with beginner through expert boards and classic chording controls." />
   <title>Penrose minesweeper | Paul M. Neves</title>
   <link rel="canonical" href="https://paulmneves.com/games/penrose-minesweeper.html" />
   <link rel="icon" type="image/png" href="../media/favicon.png" />
@@ -30,11 +30,9 @@
     <header class="page-header">
       <h1>Penrose minesweeper</h1>
       <p class="lead">
-        Ordinary minesweeper rules on tilings that are not square grids: the eleven Archimedean
-        tilings, three Penrose tilings, a pair of quasicrystals with eight- and twelve-fold symmetry,
-        a substitution tiling, and the cells of a random point set. Two tiles are neighbours when
-        they share at least one corner. On the aperiodic boards the pattern never repeats, so no
-        two neighbourhoods look quite the same.
+        Play minesweeper on Penrose, Hat and Spectre tilings, the eleven Archimedean tilings and
+        other grids. Two tiles are neighbours when they touch, including at a single point.
+        Hover over a tile to see which neighbours count toward its clue.
       </p>
     </header>
 
@@ -140,8 +138,8 @@
         <li><strong>Left + right together</strong> (or middle click, or double click) on a revealed
           number — <em>chord</em>: if you have flagged exactly that many neighbours, every other
           neighbour is revealed at once.</li>
-        <li><strong>Hover</strong> a tile to outline the tiles that count as its neighbours —
-          worth leaning on, since corner-sharing is much harder to eyeball than a square grid.</li>
+        <li><strong>Hover</strong> a tile to outline all its neighbours, including where one tile’s
+          corner meets the middle of another tile’s edge.</li>
         <li><strong>Scroll</strong> to zoom, <strong>drag</strong> to pan.</li>
         <li><strong>Touch</strong> — tap to reveal, long press to flag, tap a number to chord,
           pinch to zoom. Or switch on <em>flag mode</em> and tap to flag.</li>
@@ -163,7 +161,7 @@
       </p>
       <h2>Lattices</h2>
       <p>
-        Eleven of the eighteen are the <strong>Archimedean tilings</strong> — every edge-to-edge
+        Eleven of the twenty are the <strong>Archimedean tilings</strong> — every edge-to-edge
         tiling by regular polygons in which all vertices look alike — named by the polygons around a
         vertex, so <em>3.4.6.4</em> means triangle, square, hexagon, square.
       </p>
@@ -174,7 +172,10 @@
         subdivision, and its kite-to-dart ratio approaches φ as well. Widening the pentagrid to four
         and six line families gives the <strong>Ammann–Beenker</strong> tiling, an eight-fold
         quasicrystal of squares and 45° rhombs whose rhomb-to-square ratio is √2, and a
-        <strong>dodecagonal</strong> twelve-fold one. The <strong>pinwheel</strong> is Conway and
+        <strong>dodecagonal</strong> twelve-fold one. The <strong>Hat</strong> is a single concave
+        shape made from eight kites. Rotated and reflected copies fit together into an aperiodic
+        tiling grown by substitution. The curved edges of the <strong>Spectre</strong> fit together
+        in an aperiodic tiling using only rotations and translations. The <strong>pinwheel</strong> is Conway and
         Radin's tiling by a single 1-2-√5 right triangle, which appears in unboundedly many
         orientations. <strong>Voronoi</strong> is the cells of a random point set, so it has no
         repeating structure at all and is different every game.
@@ -186,8 +187,8 @@
         whole number, which is de Bruijn's condition for a genuine Penrose tiling obeying the
         matching rules, and give a five-fold rosette; offsets of ½ give a ten-fold one. For an
         even number of line families one family lies at 90° and reflects onto itself, which buys a
-        single mirror rather than full rotational symmetry. Every board is turned so that a mirror
-        line stands vertical.
+        single mirror rather than full rotational symmetry. The grid-based boards are turned so
+        that a mirror line stands vertical.
       </p>
       <p class="ms-rules-note">
         Tiles per board are the same on every lattice, but the number of neighbours is not: it runs
@@ -209,6 +210,8 @@
   <script src="../js/penrose-tiling.js"></script>
   <script src="../js/lattices.js"></script>
   <script src="../js/lattices-extra.js"></script>
+  <script src="../js/lattices-hat.js"></script>
+  <script src="../js/lattices-spectre.js"></script>
   <script src="../js/penrose-solver.js"></script>
   <script src="../js/penrose-minesweeper.js"></script>
 </body>

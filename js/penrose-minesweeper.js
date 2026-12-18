@@ -111,6 +111,14 @@
     return out;
   }
 
+  function createTileShape(tile, className) {
+    const shape = document.createElementNS(SVG_NS, tile.path ? "path" : "polygon");
+    shape.setAttribute("class", className);
+    if (tile.path) shape.setAttribute("d", tile.path);
+    else shape.setAttribute("points", pointsAttr(tile));
+    return shape;
+  }
+
   function currentLattice() {
     return window.Lattices.get(latticeSelect.value);
   }
@@ -134,9 +142,7 @@
       const group = document.createElementNS(SVG_NS, "g");
       group.setAttribute("class", "ms-tile ms-s" + tile.shape);
       group.setAttribute("data-id", String(tile.id));
-      const polygon = document.createElementNS(SVG_NS, "polygon");
-      polygon.setAttribute("points", pointsAttr(tile));
-      group.appendChild(polygon);
+      group.appendChild(createTileShape(tile, "ms-tile-shape"));
       fragment.appendChild(group);
       tileEls[tile.id] = group;
     }
@@ -249,13 +255,6 @@
 
   let hoveredId = -1;
 
-  function outlineFor(id, className) {
-    const polygon = document.createElementNS(SVG_NS, "polygon");
-    polygon.setAttribute("class", className);
-    polygon.setAttribute("points", pointsAttr(tiles[id]));
-    return polygon;
-  }
-
   // Corner-sharing adjacency is hard to read off the tiling by eye, so hovering
   // a tile draws its whole neighbourhood.
   function setHover(id) {
@@ -264,8 +263,8 @@
     while (highlightLayer.firstChild) highlightLayer.removeChild(highlightLayer.firstChild);
     if (id < 0 || id >= tileCount) return;
     const fragment = document.createDocumentFragment();
-    for (const other of neighbors[id]) fragment.appendChild(outlineFor(other, "ms-highlight-neighbor"));
-    fragment.appendChild(outlineFor(id, "ms-highlight-self"));
+    for (const other of neighbors[id]) fragment.appendChild(createTileShape(tiles[other], "ms-highlight-neighbor"));
+    fragment.appendChild(createTileShape(tiles[id], "ms-highlight-self"));
     highlightLayer.appendChild(fragment);
   }
 

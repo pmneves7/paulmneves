@@ -4491,11 +4491,11 @@ main.game-main {
   cursor: grabbing;
 }
 
-.ms-tile > *:not(polygon) {
+.ms-tile > :not(.ms-tile-shape) {
   pointer-events: none;
 }
 
-.ms-tile polygon {
+.ms-tile-shape {
   fill: var(--ms-hidden-0);
   stroke: var(--ms-line);
   stroke-width: 1;
@@ -4503,30 +4503,30 @@ main.game-main {
   vector-effect: non-scaling-stroke;
 }
 
-.ms-tile.ms-s1 polygon { fill: var(--ms-hidden-1); }
-.ms-tile.ms-s2 polygon { fill: var(--ms-hidden-2); }
+.ms-tile.ms-s1 .ms-tile-shape { fill: var(--ms-hidden-1); }
+.ms-tile.ms-s2 .ms-tile-shape { fill: var(--ms-hidden-2); }
 
-.ms-tile.is-revealed polygon { fill: var(--ms-open-0); }
-.ms-tile.ms-s1.is-revealed polygon { fill: var(--ms-open-1); }
-.ms-tile.ms-s2.is-revealed polygon { fill: var(--ms-open-2); }
+.ms-tile.is-revealed .ms-tile-shape { fill: var(--ms-open-0); }
+.ms-tile.ms-s1.is-revealed .ms-tile-shape { fill: var(--ms-open-1); }
+.ms-tile.ms-s2.is-revealed .ms-tile-shape { fill: var(--ms-open-2); }
 
-.ms-board-wrap:not(.is-over) .ms-tile:not(.is-revealed):hover polygon {
+.ms-board-wrap:not(.is-over) .ms-tile:not(.is-revealed):hover .ms-tile-shape {
   fill: var(--ms-hover-0);
 }
 
-.ms-board-wrap:not(.is-over) .ms-tile.ms-s1:not(.is-revealed):hover polygon {
+.ms-board-wrap:not(.is-over) .ms-tile.ms-s1:not(.is-revealed):hover .ms-tile-shape {
   fill: var(--ms-hover-1);
 }
 
-.ms-board-wrap:not(.is-over) .ms-tile.ms-s2:not(.is-revealed):hover polygon {
+.ms-board-wrap:not(.is-over) .ms-tile.ms-s2:not(.is-revealed):hover .ms-tile-shape {
   fill: var(--ms-hover-2);
 }
 
-.ms-tile.is-mine.is-hit polygon {
+.ms-tile.is-mine.is-hit .ms-tile-shape {
   fill: #e2685c;
 }
 
-.ms-tile.is-flag-wrong polygon {
+.ms-tile.is-flag-wrong .ms-tile-shape {
   fill: #e8d6d6;
 }
 
@@ -4540,7 +4540,7 @@ main.game-main {
   }
 }
 
-.ms-tile.is-nudge polygon {
+.ms-tile.is-nudge .ms-tile-shape {
   animation: ms-nudge 0.24s ease;
 }
 
