@@ -48,7 +48,7 @@
         </p>
       </a>
       <a class="card card-link" href="tools/crystal-viewer.html">
-        <img class="card-thumb" src="media/tools/crystal-viewer.png" alt="" loading="lazy" />
+        <img class="card-thumb card-thumb-contained" src="media/tools/crystal-viewer.png" alt="" loading="lazy" />
         <h2>Crystal unit cell viewer</h2>
         <p>
           Import CIF files, edit atom positions and lattice parameters, and build a configurable
@@ -72,7 +72,9 @@
         </p>
       </a>
       <a class="card card-link" href="https://pmneves7.github.io/phononwebsite/magnon.html">
-        <img class="card-thumb" src="media/tools/magnon-visualizer.png" alt="" loading="lazy" />
+        <picture class="card-thumb card-thumb-magnon">
+          <img src="media/tools/magnon-visualizer.png" alt="" loading="lazy" />
+        </picture>
         <h2>Magnon visualizer ↗</h2>
         <p>
           Explore magnon dispersions and animate spin-wave modes from Sunny, SpinW, and Magnopy
@@ -89,7 +91,8 @@
         </p>
       </a>
       <a class="card card-link" href="tools/error-propagation.html">
-        <img class="card-thumb" src="media/tools/error-propagation.png" alt="" loading="lazy" />
+        <img class="card-thumb" src="media/tools/error-propagation.png" loading="lazy"
+          alt="The uncertainty in f is approximately the root sum of squares of each input uncertainty times the corresponding partial derivative of f." />
         <h2>Error propagation</h2>
         <p>
           Symbolically propagate independent uncertainties through formulas using lowercase variables and uppercase constants.
@@ -118,7 +121,7 @@
         </p>
       </a>
       <a class="card card-link" href="tools/laue-analysis.html">
-        <img class="card-thumb" src="media/tools/laue-analysis.png" alt="" loading="lazy" />
+        <img class="card-thumb card-thumb-contained" src="media/tools/laue-analysis.png" alt="Indexed Laue diffraction pattern with labeled spots" loading="lazy" />
         <h2>Laue analysis</h2>
         <p>
           Index x-ray and neutron Laue patterns from area-detector images. Overlay predicted
@@ -164,12 +167,6 @@
         </p>
       </a>
     </div>
-
-    <p class="spaced">
-      The magnon visualizer is a fork of
-      <a href="https://henriquemiranda.github.io/phononwebsite/">Henrique Miranda’s phonon visualizer</a>.
-      <a href="https://github.com/pmneves7/phononwebsite/tree/magnon-viewer">View the magnon visualizer source code →</a>
-    </p>
 
     <p class="back-link-panel spaced"><a href="index.html">← Back to home</a></p>
   </main>

@@ -45,7 +45,10 @@
     { key: "stretchXPercent", range: "dig-edit-stretch-x-range", num: "dig-edit-stretch-x", min: 50, max: 150, default: 100 },
     { key: "stretchYPercent", range: "dig-edit-stretch-y-range", num: "dig-edit-stretch-y", min: 50, max: 150, default: 100 },
     { key: "lensK", range: "dig-edit-lens-range", num: "dig-edit-lens", min: -100, max: 100, default: 0 },
-    { key: "moireStrength", range: "dig-edit-moire-range", num: "dig-edit-moire", min: 0, max: 100, default: 0 }
+    { key: "moireStrength", range: "dig-edit-moire-range", num: "dig-edit-moire", min: 0, max: 100, default: 0 },
+    { key: "brightness", range: "dig-edit-brightness-range", num: "dig-edit-brightness", min: -100, max: 100, default: 0 },
+    { key: "contrast", range: "dig-edit-contrast-range", num: "dig-edit-contrast", min: -100, max: 100, default: 0 },
+    { key: "sharpness", range: "dig-edit-sharpness-range", num: "dig-edit-sharpness", min: 0, max: 100, default: 0 }
   ];
 
   const BG_PARAM_SPECS = [
@@ -65,6 +68,9 @@
       lensK: 0,
       moireStrength: 0,
       moireMethod: "adaptive",
+      brightness: 0,
+      contrast: 0,
+      sharpness: 0,
       lensCenter: null,
       corners: null,
       crop: null,
@@ -995,6 +1001,58 @@
     return out;
   }
 
+  function adjustImage(src, { brightness, contrast, sharpness }) {
+    if (!brightness && !contrast && !sharpness) return src;
+
+    const out = document.createElement("canvas");
+    out.width = src.width;
+    out.height = src.height;
+    const imageData = src.getContext("2d").getImageData(0, 0, src.width, src.height);
+    const pixels = imageData.data;
+    const original = sharpness ? pixels.slice() : pixels;
+    const contrastScale = 1 + contrast / 100;
+    const toneOffset = 128 * (1 - contrastScale) + brightness;
+    const sharpenAmount = sharpness / 100;
+    const stride = src.width * 4;
+
+    for (let y = 0; y < src.height; y++) {
+      for (let x = 0; x < src.width; x++) {
+        const i = y * stride + x * 4;
+        if (original[i + 3] === 0) continue;
+        if (!sharpness) {
+          for (let channel = 0; channel < 3; channel++) {
+            pixels[i + channel] = original[i + channel] * contrastScale + toneOffset;
+          }
+          continue;
+        }
+
+        // Alpha weighting keeps transparent backgrounds from darkening edges.
+        const left = x > 0 ? i - 4 : i;
+        const right = x < src.width - 1 ? i + 4 : i;
+        const up = y > 0 ? i - stride : i;
+        const down = y < src.height - 1 ? i + stride : i;
+        const aLeft = original[left + 3];
+        const aRight = original[right + 3];
+        const aUp = original[up + 3];
+        const aDown = original[down + 3];
+        const totalAlpha = aLeft + aRight + aUp + aDown;
+
+        for (let channel = 0; channel < 3; channel++) {
+          const value = original[i + channel];
+          const average = totalAlpha > 0
+            ? (original[left + channel] * aLeft + original[right + channel] * aRight
+              + original[up + channel] * aUp + original[down + channel] * aDown) / totalAlpha
+            : value;
+          const sharpened = value + sharpenAmount * (value - average);
+          pixels[i + channel] = sharpened * contrastScale + toneOffset;
+        }
+      }
+    }
+
+    out.getContext("2d").putImageData(imageData, 0, 0);
+    return out;
+  }
+
   function buildPreviewPipeline(src, edit, opts = {}) {
     const srcW = src.width;
     const srcH = src.height;
@@ -1045,7 +1103,8 @@
         Number.isFinite(softness) ? softness : 32
       )
       : moireCanvas;
-    const cropped = applyCropCanvas(keyedCanvas, cropRect);
+    const adjustedCanvas = opts.skipAdjustments ? keyedCanvas : adjustImage(keyedCanvas, edit);
+    const cropped = applyCropCanvas(adjustedCanvas, cropRect);
 
     function mapSourceToDisplay(p) {
       let pt = copyPoint(p);
@@ -1088,7 +1147,7 @@
     }
 
     return {
-      canvas: keyedCanvas,
+      canvas: adjustedCanvas,
       preChromaCanvas: moireCanvas,
       finalCanvas: cropped.canvas,
       crop: cropped.crop,
@@ -1121,6 +1180,7 @@
     if (hasNonDefaultStretch(edit)) return true;
     if (edit.lensK !== 0) return true;
     if ((edit.moireStrength || 0) > 0) return true;
+    if (edit.brightness || edit.contrast || edit.sharpness) return true;
     if (hasActiveCrop(edit, src)) return true;
     if (hasActivePerspective(edit, src.width, src.height)) return true;
     if (edit.lensCenter) {
@@ -1159,7 +1219,6 @@
       && !previewDirty
       && previewCanvas
       && !opts.applyPerspective
-      && !isTransparencyActive(edit)
     ) {
       return previewCanvas;
     }
@@ -1171,11 +1230,16 @@
       previewDirty = false;
       previewCanvas = state.image;
       previewMeta = identityPreviewMeta(state.image);
+      syncCropFieldsFromEdit(state);
+      updateReadout(state);
       return previewCanvas;
     }
 
     previewDirty = false;
-    const pipeline = buildPreviewPipeline(state.image, edit, opts);
+    const pipeline = buildPreviewPipeline(state.image, edit, {
+      ...opts,
+      skipAdjustments: state.activeTab !== "edit"
+    });
     previewCanvas = pipeline.canvas;
     previewMeta = pipeline;
     syncCropFieldsFromEdit(state);
@@ -1237,20 +1301,14 @@
 
   function updateReadout(state) {
     if (!els.readout) return;
-    if (!state.image) {
-      els.readout.textContent = "No pending edits.";
-      return;
+    let message = "No pending edits.";
+    if (hasPendingEdits(state.edit, state.image)) {
+      const { width, height } = previewMeta.finalCanvas;
+      const keys = isTransparencyActive(state.edit) ? state.edit.transparencyKeys.length : 0;
+      const keyNote = keys ? ` · ${keys} background color${keys === 1 ? "" : "s"}` : "";
+      message = `Preview: ${width} × ${height} px${keyNote} · Pending edits`;
     }
-    if (!hasPendingEdits(state.edit, state.image)) {
-      els.readout.textContent = "No pending edits.";
-      return;
-    }
-    const pw = previewMeta && previewMeta.finalCanvas ? previewMeta.finalCanvas.width : (previewCanvas ? previewCanvas.width : 0);
-    const ph = previewMeta && previewMeta.finalCanvas ? previewMeta.finalCanvas.height : (previewCanvas ? previewCanvas.height : 0);
-    const keyNote = isTransparencyActive(state.edit)
-      ? ` · ${state.edit.transparencyKeys.length} background color${state.edit.transparencyKeys.length === 1 ? "" : "s"}`
-      : "";
-    els.readout.textContent = `Preview: ${pw} × ${ph} px${keyNote} — click Apply to bake into the working image.`;
+    if (els.readout.textContent !== message) els.readout.textContent = message;
   }
 
   function parseInputNumber(raw) {
@@ -2187,6 +2245,7 @@
     } else if (kind === "persp") {
       if (moved) {
         state.suppressNextClick = true;
+        previewDirty = true;
         hooks.refreshAll();
       } else if (hooks.updateModeBar) {
         hooks.updateModeBar();
@@ -2294,6 +2353,7 @@
       state.edit.removeDrag = null;
     }
     if (mode === "edit-persp") {
+      previewDirty = true;
       clearCrop(state);
       if (!state.edit.customCorners || !state.edit.corners) {
         state.edit.perspAwaitingDraw = true;
@@ -2303,6 +2363,7 @@
         state.edit.perspAwaitingDraw = false;
       }
     } else if (mode === "edit-crop") {
+      previewDirty = true;
       clearPerspective(state);
       state.edit.perspAwaitingDraw = false;
       if (!state.edit.crop) {
@@ -2340,16 +2401,7 @@
     state.points = state.points.map(mapFn).filter(Boolean);
     if (state.scale.a) state.scale.a = mapFn(state.scale.a);
     if (state.scale.b) state.scale.b = mapFn(state.scale.b);
-    state.measurements = state.measurements.map((m) => {
-      const out = { type: m.type, a: mapFn(m.a), b: mapFn(m.b) };
-      if (!out.a || !out.b) return null;
-      if (m.c) out.c = mapFn(m.c);
-      if (m.type === "angle" && !out.c) return null;
-      return out;
-    }).filter(Boolean);
-    if (state.pendingMeasurement) {
-      state.pendingMeasurement.points = state.pendingMeasurement.points.map(mapFn).filter(Boolean);
-    }
+    hooks.remapMeasurements(mapFn);
   }
 
   function applyEdits() {
@@ -2591,6 +2643,8 @@
         btn.className = "tool-inline-button digitizer-edit-param-reset";
         btn.textContent = "Reset";
         btn.title = `Reset to ${spec.default}`;
+        const label = numEl.closest(".digitizer-edit-param")?.querySelector("label");
+        if (label) btn.setAttribute("aria-label", `Reset ${label.textContent}`);
         btn.addEventListener("click", () => resetParam(hooks.getState(), spec));
         controls.appendChild(btn);
       });
@@ -2805,7 +2859,7 @@
       const state = hooks.getState();
       if (!state.image) return null;
       if (state.activeTab === "edit" || shouldShowTransparencyPreview(state)) {
-        return ensurePreview(isTransparencyActive(state.edit));
+        return ensurePreview(false);
       }
       return null;
     },
@@ -2865,7 +2919,7 @@
   };
 
   function stateDefaults(state) {
-    if (!state.edit) state.edit = defaultEditState();
+    state.edit = { ...defaultEditState(), ...state.edit };
     if (state.editDrag === undefined) state.editDrag = null;
     if (!state.originalImage) state.originalImage = null;
   }

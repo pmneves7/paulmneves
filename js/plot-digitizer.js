@@ -3,21 +3,26 @@
 
   // --- DOM ----------------------------------------------------------------
 
+  const sourceDialog = document.getElementById("dig-source-dialog");
+  const sourceBtn = document.getElementById("dig-source-btn");
   const uploadBtn = document.getElementById("dig-upload-btn");
   const fileInput = document.getElementById("dig-file-input");
   const urlInput = document.getElementById("dig-url-input");
-  const urlBtn = document.getElementById("dig-url-btn");
+  const urlForm = document.getElementById("dig-url-form");
   const clearBtn = document.getElementById("dig-clear-btn");
   const loadError = document.getElementById("dig-load-error");
 
   const workspace = document.getElementById("dig-workspace");
-  const canvasArea = document.querySelector(".digitizer-canvas-area");
-  const canvasColumn = document.querySelector(".digitizer-canvas-column");
-  const sidebar = document.querySelector(".digitizer-sidebar");
-  const cursorPreview = document.querySelector(".digitizer-sidebar-preview");
+  const workspaceTabs = workspace.querySelector(".digitizer-tabs");
+  const workspaceArea = workspace.querySelector(".digitizer-canvas-area");
+  const canvasColumn = workspaceArea.querySelector(".digitizer-canvas-column");
+  const stackedWorkspace = window.matchMedia("(max-width: 850px), (max-height: 420px)");
+  const controlScroll = document.querySelector(".digitizer-control-scroll");
+  const siteHeader = document.querySelector("body > header");
   const canvasWrap = document.getElementById("dig-canvas-wrap");
   const canvas = document.getElementById("dig-canvas");
   const zoomCanvas = document.getElementById("dig-zoom");
+  const previewContent = document.getElementById("dig-preview-content");
   const statusEl = document.getElementById("dig-status");
   const coordPixelEl = document.getElementById("dig-coord-pixel");
   const coordDataEl = document.getElementById("dig-coord-data");
@@ -62,25 +67,6 @@
   const scaleUnitInput = document.getElementById("dig-scale-unit");
   const scaleReadoutEl = document.getElementById("dig-scale-readout");
 
-  // Group the existing controls and results into the left workspace column.
-  // This only changes presentation; all elements retain their identities and listeners.
-  if (canvasArea && canvasColumn && sidebar && dataSection) {
-    const controlColumn = document.createElement("div");
-    controlColumn.className = "digitizer-control-column";
-    canvasArea.insertBefore(controlColumn, canvasColumn);
-    controlColumn.appendChild(sidebar);
-    [
-      canvasColumn.querySelector(".digitizer-edit-apply-panel[data-tab-pane='edit']"),
-      canvasColumn.querySelector(".digitizer-auto-panel[data-tab-pane='plot']"),
-      canvasColumn.querySelector(".colormap-convert-action[data-tab-pane='colormap']"),
-      canvasColumn.querySelector(".colormap-result-panel[data-tab-pane='colormap']")
-    ].forEach((panel) => {
-      if (panel) controlColumn.appendChild(panel);
-    });
-    if (cursorPreview) canvasColumn.appendChild(cursorPreview);
-    controlColumn.appendChild(dataSection);
-  }
-
   const modeButtons = Array.from(document.querySelectorAll(".digitizer-mode-btn[data-mode]"));
   const editCancelBtn = document.getElementById("dig-edit-cancel-action");
   const valueInputs = {
@@ -102,7 +88,13 @@
   const AUTO_MODES = window.DigitizerAuto ? window.DigitizerAuto.AUTO_MODES : new Set();
   const COLORMAP_MODES = window.DigitizerColormap ? window.DigitizerColormap.MODES : new Set();
   const PLOT_MODES = new Set(["y1", "y2", "x1", "x2", "add", ...AUTO_MODES]);
-  const MAP_MODES = new Set(["scale-a", "scale-b", "measure-distance", "measure-angle"]);
+  const MEASUREMENT_MODES = {
+    "measure-distance": "distance",
+    "measure-angle": "angle",
+    "measure-area": "area"
+  };
+  const MAP_MODES = new Set(["scale-a", "scale-b", ...Object.keys(MEASUREMENT_MODES)]);
+  const MEASUREMENT_COLORS = { distance: "#305c8a", angle: "#7a3d8a", area: "#9b4c16" };
   const EDIT_MODES = window.DigitizerImageEdit ? window.DigitizerImageEdit.EDIT_MODES : new Set();
   const PLOT_MODE_LABELS = {
     y1: "Y₁", y2: "Y₂", x1: "X₁", x2: "X₂", add: "Add points",
@@ -110,9 +102,7 @@
   };
   const MAP_MODE_LABELS = {
     "scale-a": "scale P₁",
-    "scale-b": "scale P₂",
-    "measure-distance": "distance",
-    "measure-angle": "angle"
+    "scale-b": "scale P₂"
   };
   const DEFAULT_CURSOR_ZOOM = 10;
   const CURSOR_ZOOM_LEVELS = [2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40];
@@ -128,6 +118,7 @@
   const MAX_VIEW_ZOOM = 8;
   let sessionSaveTimer = null;
   let restoringSession = false;
+  let imageLoadId = 0;
 
   zoomCanvas.width = ZOOM_DISPLAY_SIZE;
   zoomCanvas.height = ZOOM_DISPLAY_SIZE;
@@ -148,7 +139,7 @@
     // Map mode state
     scale: { a: null, b: null },
     measurements: [],
-    // While building a measurement: { type: "distance"|"angle", points: [{x,y}, ...] }
+    // While building a measurement: { type, points: [{x,y}, ...] }
     pendingMeasurement: null,
 
     // Selection (for arrow-key nudging). Possible shapes:
@@ -167,13 +158,12 @@
   // --- Small helpers ------------------------------------------------------
 
   function showLoadError(message) {
-    if (!message) {
-      loadError.hidden = true;
-      loadError.textContent = "";
-      return;
-    }
-    loadError.hidden = false;
     loadError.textContent = message;
+    loadError.hidden = !message;
+    if (message && !sourceDialog.open) {
+      if (state.image) flashStatus(message, 4000);
+      else sourceDialog.showModal();
+    }
   }
 
   function flashStatus(message, durationMs = 1800) {
@@ -197,6 +187,76 @@
     if (cursorZoomOutBtn) cursorZoomOutBtn.disabled = state.cursorZoom <= CURSOR_ZOOM_LEVELS[0];
     const maxZoom = CURSOR_ZOOM_LEVELS[CURSOR_ZOOM_LEVELS.length - 1];
     if (cursorZoomInBtn) cursorZoomInBtn.disabled = state.cursorZoom >= maxZoom;
+  }
+
+  function initCursorPreviewPanel() {
+    const toggle = document.getElementById("dig-preview-toggle");
+    const splitter = document.getElementById("dig-preview-splitter");
+    const zoomControls = document.getElementById("dig-preview-zoom");
+    const preview = zoomCanvas.parentElement;
+    const min = 44;
+    let drag = null;
+
+    function maxPreviewSize() {
+      const availableHeight = stackedWorkspace.matches
+        ? window.innerHeight * 0.5
+        : preview.offsetHeight + canvasWrap.clientHeight - Math.max(104, statusEl.offsetHeight + 65);
+      return Math.max(min, Math.floor(Math.min(400, canvasColumn.clientWidth * 0.52, availableHeight)));
+    }
+
+    function resizePreview(size) {
+      const max = maxPreviewSize();
+      const value = Math.max(min, Math.min(max, Math.round(size)));
+      canvasColumn.style.setProperty("--digitizer-cursor-preview-size", `${value}px`);
+      splitter.setAttribute("aria-valuemax", String(max));
+      splitter.setAttribute("aria-valuenow", String(value));
+    }
+
+    toggle.addEventListener("click", () => {
+      const collapsed = !previewContent.hidden;
+      previewContent.hidden = collapsed;
+      zoomControls.hidden = collapsed;
+      splitter.hidden = collapsed;
+      toggle.setAttribute("aria-expanded", String(!collapsed));
+      if (!collapsed) drawZoom();
+    });
+
+    splitter.setAttribute("aria-valuemin", String(min));
+    splitter.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || drag) return;
+      drag = { pointerId: event.pointerId, y: event.clientY, size: preview.offsetWidth };
+      splitter.setPointerCapture(event.pointerId);
+      splitter.focus({ preventScroll: true });
+      event.preventDefault();
+    });
+    splitter.addEventListener("pointermove", (event) => {
+      if (drag?.pointerId === event.pointerId) resizePreview(drag.size + drag.y - event.clientY);
+    });
+    splitter.addEventListener("lostpointercapture", () => { drag = null; });
+    splitter.addEventListener("keydown", (event) => {
+      const size = preview.offsetWidth;
+      switch (event.key) {
+        case "ArrowUp": resizePreview(size + 12); break;
+        case "ArrowDown": resizePreview(size - 12); break;
+        case "Home": resizePreview(min); break;
+        case "End": resizePreview(maxPreviewSize()); break;
+        default: return;
+      }
+      event.preventDefault();
+    });
+
+    const observer = new ResizeObserver(() => {
+      if (previewContent.hidden || workspaceArea.hidden) return;
+      const size = preview.offsetWidth;
+      const max = maxPreviewSize();
+      if (size > max) resizePreview(max);
+      else {
+        splitter.setAttribute("aria-valuemax", String(max));
+        splitter.setAttribute("aria-valuenow", String(size));
+      }
+    });
+    observer.observe(preview);
+    observer.observe(canvasWrap);
   }
 
   function stepCursorZoom(direction) {
@@ -239,19 +299,25 @@
 
   function applyViewZoom() {
     if (!state.image) return;
-    const z = Math.max(MIN_VIEW_ZOOM, Math.min(MAX_VIEW_ZOOM, state.viewZoom || 1));
-    state.viewZoom = z;
+    const z = state.viewZoom;
     canvas.style.width = `${canvas.width * z}px`;
     canvas.style.height = `${canvas.height * z}px`;
     if (viewZoomEl) viewZoomEl.textContent = `${Math.round(z * 100)}%`;
   }
 
+  function updateFitZoom() {
+    const maxHeight = Number.parseFloat(getComputedStyle(canvasWrap).maxHeight);
+    const viewportHeight = Number.isFinite(maxHeight) ? maxHeight : canvasWrap.offsetHeight;
+    const availableWidth = Math.max(1, canvasWrap.offsetWidth - 2);
+    const availableHeight = Math.max(1, viewportHeight - statusEl.offsetHeight - 2);
+    state.viewZoom = Math.min(MAX_VIEW_ZOOM, availableWidth / canvas.width, availableHeight / canvas.height);
+    applyViewZoom();
+  }
+
   function fitViewZoom() {
     if (!state.image) return;
-    const available = Math.max(1, canvasWrap.clientWidth - 2);
     state.viewFit = true;
-    state.viewZoom = Math.max(MIN_VIEW_ZOOM, Math.min(MAX_VIEW_ZOOM, available / canvas.width));
-    applyViewZoom();
+    updateFitZoom();
     redrawCanvas();
     scheduleSessionSave();
   }
@@ -265,7 +331,7 @@
     const imageX = anchorX / oldZoom;
     const imageY = anchorY / oldZoom;
     state.viewFit = false;
-    state.viewZoom = Math.max(MIN_VIEW_ZOOM, Math.min(MAX_VIEW_ZOOM, next));
+    state.viewZoom = Math.max(Math.min(MIN_VIEW_ZOOM, oldZoom), Math.min(MAX_VIEW_ZOOM, next));
     applyViewZoom();
     const newRect = canvas.getBoundingClientRect();
     if (clientX != null) canvasWrap.scrollLeft += (newRect.left + imageX * state.viewZoom) - clientX;
@@ -405,8 +471,9 @@
         if (restored[key] != null) state[key] = restored[key];
       });
       state.linkOrigin = !!restored.linkOrigin;
-      state.viewZoom = Number(restored.viewZoom) || 1;
       state.viewFit = !!restored.viewFit;
+      const savedZoom = Number(restored.viewZoom);
+      state.viewZoom = savedZoom > 0 && Number.isFinite(savedZoom) ? Math.min(savedZoom, MAX_VIEW_ZOOM) : 1;
       state.cursorZoom = normalizeCursorZoom(restored.cursorZoom);
       updateCursorZoomControls();
       state.pendingMeasurement = null;
@@ -530,9 +597,9 @@
     return Number.isFinite(pix) && pix > 0 && Number.isFinite(real) && real > 0;
   }
 
-  function pixelsToReal(pixels) {
+  function pixelsToReal(pixels, power = 1) {
     if (!scaleCalibrated()) return null;
-    return pixels * (scaleRealDistance() / scalePixelDistance());
+    return pixels * (scaleRealDistance() / scalePixelDistance()) ** power;
   }
 
   // --- Plot data coords ---------------------------------------------------
@@ -740,6 +807,50 @@
     return Math.acos(cos) * 180 / Math.PI;
   }
 
+  function polygonArea(points) {
+    // Sum signed triangle areas so concave polygons work in either vertex order.
+    const [origin] = points;
+    let twiceArea = 0;
+    for (let i = 1; i + 1 < points.length; i++) {
+      twiceArea += crossProduct(origin, points[i], points[i + 1]);
+    }
+    return Math.abs(twiceArea) / 2;
+  }
+
+  function crossProduct(a, b, c) {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  }
+
+  function segmentsIntersect(a, b, c, d) {
+    if (Math.max(a.x, b.x) < Math.min(c.x, d.x) || Math.max(c.x, d.x) < Math.min(a.x, b.x)
+        || Math.max(a.y, b.y) < Math.min(c.y, d.y) || Math.max(c.y, d.y) < Math.min(a.y, b.y)) {
+      return false;
+    }
+    return crossProduct(a, b, c) * crossProduct(a, b, d) <= 0
+      && crossProduct(c, d, a) * crossProduct(c, d, b) <= 0;
+  }
+
+  function validAreaPolygon(points) {
+    const count = points.length;
+    if (count < 3 || polygonArea(points) <= 1e-9) return false;
+    for (let i = 0; i < count; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % count];
+      if (a.x === b.x && a.y === b.y) return false;
+      // Adjacent edges share a vertex, including the first and closing edges.
+      for (let j = i + 2; j < count; j++) {
+        if (i === 0 && j === count - 1) continue;
+        if (segmentsIntersect(a, b, points[j], points[(j + 1) % count])) return false;
+      }
+    }
+    return true;
+  }
+
+  function areaUnit(calibrated) {
+    const unit = scaleUnit();
+    return calibrated ? (unit ? `${unit}²` : "") : "px²";
+  }
+
   function formatDistance(pixels) {
     if (!Number.isFinite(pixels)) return "—";
     const real = pixelsToReal(pixels);
@@ -762,6 +873,11 @@
     if (m.type === "angle") {
       return formatAngle(angleAtVertex(m.a, m.b, m.c));
     }
+    if (m.type === "area") {
+      const pixels = polygonArea(m.points);
+      const real = pixelsToReal(pixels, 2);
+      return [formatValue(real ?? pixels), areaUnit(real != null)].filter(Boolean).join(" ");
+    }
     return "";
   }
 
@@ -772,7 +888,18 @@
     if (m.type === "angle") {
       return `${formatPixelPoint(m.a)} → ${formatPixelPoint(m.b)} (vertex) → ${formatPixelPoint(m.c)}`;
     }
+    if (m.type === "area") return m.points.map(formatPixelPoint).join(" → ");
     return "";
+  }
+
+  function forEachMeasurementPoint(measurement, visit) {
+    if (measurement.type === "area") {
+      measurement.points.forEach(visit);
+    } else {
+      visit(measurement.a, "a");
+      visit(measurement.b, "b");
+      if (measurement.c) visit(measurement.c, "c");
+    }
   }
 
   // --- Tab handling -------------------------------------------------------
@@ -791,14 +918,15 @@
       const isActive = btn.dataset.tab === tabName;
       btn.classList.toggle("is-active", isActive);
       btn.setAttribute("aria-selected", isActive ? "true" : "false");
+      btn.tabIndex = isActive ? 0 : -1;
     });
     tabPanes.forEach((pane) => {
       pane.hidden = pane.dataset.tabPane !== tabName;
     });
+    controlScroll.scrollTop = 0;
     if (canvasWrap) {
       canvasWrap.classList.toggle("is-editing", tabName === "edit");
     }
-    if (canvasArea) canvasArea.classList.toggle("is-colormap", tabName === "colormap");
     if (tabName === "edit" && window.DigitizerImageEdit) {
       window.DigitizerImageEdit.onTabEnter();
     } else {
@@ -880,7 +1008,7 @@
         const key = m === "scale-a" ? "a" : "b";
         btn.disabled = false;
         btn.classList.toggle("completed", !!state.scale[key] && m !== state.mode);
-      } else if (m === "measure-distance" || m === "measure-angle") {
+      } else if (MEASUREMENT_MODES[m]) {
         btn.disabled = false;
         btn.classList.toggle("completed", false);
       } else if (COLORMAP_MODES.has(m)) {
@@ -946,6 +1074,12 @@
         else statusEl.textContent = "Click three points: ray end, vertex, then the other ray end.";
         return;
       }
+      if (state.mode === "measure-area") {
+        statusEl.textContent = state.pendingMeasurement
+          ? "Click to add vertices. Click the first vertex or press Enter to close. Backspace removes the last vertex. Esc cancels."
+          : "Click the corners of the area you want to measure.";
+        return;
+      }
       statusEl.textContent = "Select a mode above to begin.";
       return;
     }
@@ -991,7 +1125,7 @@
         statusEl.textContent = "Click polygon vertices. Click the first point to close, then press Delete or Backspace.";
         return;
       }
-      statusEl.textContent = "Adjust the controls on the left for live preview, then click Apply edits.";
+      statusEl.textContent = "";
       return;
     }
 
@@ -1037,7 +1171,8 @@
     state.viewZoom = 1;
     state.viewFit = false;
     applyViewZoom();
-    workspace.hidden = false;
+    workspaceTabs.hidden = false;
+    workspaceArea.hidden = false;
     dataSection.hidden = false;
     clearBtn.hidden = false;
     if (!state.mode) state.mode = state.modeByTab[state.activeTab];
@@ -1045,7 +1180,11 @@
     if (window.DigitizerAuto) window.DigitizerAuto.onImageLoaded(state);
     if (window.DigitizerColormap) window.DigitizerColormap.onImageLoaded(state);
     refreshAll();
-    if (!(opts && opts.noScroll)) workspace.scrollIntoView({ behavior: "smooth", block: "start" });
+    fitViewZoom();
+    if (!(opts && opts.noScroll)) {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      workspace.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    }
   }
 
   function clearAnnotationState() {
@@ -1097,6 +1236,7 @@
   }
 
   function clearAll() {
+    imageLoadId++;
     deleteStoredSession();
     state.image = null;
     state.originalImage = null;
@@ -1109,7 +1249,8 @@
     canvas.height = 0;
     canvas.style.width = "";
     canvas.style.height = "";
-    workspace.hidden = true;
+    workspaceTabs.hidden = true;
+    workspaceArea.hidden = true;
     dataSection.hidden = true;
     clearBtn.hidden = true;
     showLoadError("");
@@ -1121,18 +1262,21 @@
     renderMeasurementsTable();
     updateCoordReadout();
     updateScaleReadout();
+    uploadBtn.focus();
   }
 
-  function loadImageFromSrc(src, opts) {
+  function loadImageFromSrc(src, loadId = ++imageLoadId) {
+    if (loadId !== imageLoadId) return;
     showLoadError("");
-    const triedCors = opts && opts.triedCors;
     const img = new Image();
-    if (!triedCors) img.crossOrigin = "anonymous";
-    img.onload = () => setImage(img);
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (loadId !== imageLoadId) return;
+      if (sourceDialog.open) sourceDialog.close();
+      setImage(img, { noScroll: !workspaceArea.hidden });
+    };
     img.onerror = () => {
-      if (!triedCors && /^https?:\/\//i.test(src)) {
-        loadImageFromSrc(src, { triedCors: true });
-      } else {
+      if (loadId === imageLoadId) {
         showLoadError(
           "Could not load that image. If you're using a URL, the host may block embedding; try downloading and uploading the file instead."
         );
@@ -1142,14 +1286,22 @@
   }
 
   function loadImageFromBlob(blob) {
+    const loadId = ++imageLoadId;
+    showLoadError("");
     const reader = new FileReader();
-    reader.onload = () => loadImageFromSrc(reader.result);
-    reader.onerror = () => showLoadError("Could not read that file.");
+    reader.onload = () => loadImageFromSrc(reader.result, loadId);
+    reader.onerror = () => {
+      if (loadId === imageLoadId) showLoadError("Could not read that file.");
+    };
     reader.readAsDataURL(blob);
   }
 
   function loadDefaultSamplePlot() {
-    if (state.image) return;
+    if (state.image || imageLoadId) return;
+
+    function useSample(img) {
+      if (!state.image && !imageLoadId) setImage(img);
+    }
 
     function tryFallbackUrls() {
       const candidates = [
@@ -1171,7 +1323,7 @@
         const src = sources[index];
         index += 1;
         const img = new Image();
-        img.onload = () => setImage(img);
+        img.onload = () => useSample(img);
         img.onerror = tryNext;
         img.src = src;
       }
@@ -1184,7 +1336,7 @@
     }
 
     const useProbe = () => {
-      if (DEFAULT_PLOT_PROBE.naturalWidth > 0) setImage(DEFAULT_PLOT_PROBE);
+      if (DEFAULT_PLOT_PROBE.naturalWidth > 0) useSample(DEFAULT_PLOT_PROBE);
       else tryFallbackUrls();
     };
 
@@ -1246,8 +1398,6 @@
     offCtx.drawImage(src, 0, 0);
 
     state.image = off;
-    canvas.width = newW;
-    canvas.height = newH;
 
     CALIBRATION_KEYS.forEach((k) => {
       if (state.calibration[k]) state.calibration[k] = mapPoint(state.calibration[k]);
@@ -1282,14 +1432,7 @@
 
     if (state.scale.a) state.scale.a = mapPoint(state.scale.a);
     if (state.scale.b) state.scale.b = mapPoint(state.scale.b);
-    state.measurements = state.measurements.map((m) => {
-      const out = { type: m.type, a: mapPoint(m.a), b: mapPoint(m.b) };
-      if (m.c) out.c = mapPoint(m.c);
-      return out;
-    });
-    if (state.pendingMeasurement) {
-      state.pendingMeasurement.points = state.pendingMeasurement.points.map(mapPoint);
-    }
+    remapMeasurements(mapPoint);
 
     if (state.edit && state.edit.corners) {
       CORNER_KEYS_EDIT.forEach((k) => {
@@ -1304,6 +1447,24 @@
     state.pointerInside = false;
     if (window.DigitizerImageEdit) window.DigitizerImageEdit.markPreviewDirty();
     if (window.DigitizerAuto) window.DigitizerAuto.onImageLoaded(state);
+  }
+
+  function remapMeasurements(mapPoint) {
+    state.measurements = state.measurements.map((m) => {
+      if (m.type === "area") {
+        const points = m.points.map(mapPoint);
+        return points.every(Boolean) && validAreaPolygon(points) ? { type: "area", points } : null;
+      }
+      const a = mapPoint(m.a);
+      const b = mapPoint(m.b);
+      if (!a || !b) return null;
+      if (m.type === "distance") return { type: "distance", a, b };
+      const c = mapPoint(m.c);
+      return c ? { type: "angle", a, b, c } : null;
+    }).filter(Boolean);
+    if (state.pendingMeasurement) {
+      state.pendingMeasurement.points = state.pendingMeasurement.points.map(mapPoint).filter(Boolean);
+    }
   }
 
   const CORNER_KEYS_EDIT = ["tl", "tr", "br", "bl"];
@@ -1386,7 +1547,8 @@
     if (s.type === "scale") return state.scale[s.key];
     if (s.type === "measurement") {
       const m = state.measurements[s.index];
-      return m ? m[s.key] || null : null;
+      if (!m) return null;
+      return (m.type === "area" ? m.points[s.key] : m[s.key]) || null;
     }
     return null;
   }
@@ -1417,6 +1579,7 @@
         const which = sel.key === "a" ? "start" : "end";
         return `distance #${sel.index + 1} ${which}`;
       }
+      if (m.type === "area") return `area #${sel.index + 1} vertex ${sel.key + 1}`;
       const which = sel.key === "b" ? "vertex" : sel.key === "a" ? "ray A end" : "ray B end";
       return `angle #${sel.index + 1} ${which}`;
     }
@@ -1448,6 +1611,7 @@
     const owner = state.selected.type === "data-error" ? state.points[state.selected.index] : null;
     const nextX = owner ? owner.x : snapHalfPixel(p.x + dx);
     const nextY = snapHalfPixel(p.y + dy);
+    if (!canMoveSelectedVertex({ x: nextX, y: nextY })) return false;
     const actualDx = nextX - p.x;
     const actualDy = nextY - p.y;
     if (state.selected.type === "data" && p.errorBar) {
@@ -1465,6 +1629,16 @@
       syncLinkedOrigin(state.selected.key);
     }
     return true;
+  }
+
+  function canMoveSelectedVertex(point) {
+    const selected = state.selected;
+    if (selected?.type !== "measurement") return true;
+    const measurement = state.measurements[selected.index];
+    if (measurement?.type !== "area") return true;
+    const points = measurement.points.slice();
+    points[selected.key] = point;
+    return validAreaPolygon(points);
   }
 
   function snapCursorToSelection() {
@@ -1500,7 +1674,7 @@
       return;
     }
     const pt = getSelectedPoint();
-    if (!pt) return;
+    if (!pt || !canMoveSelectedVertex(p)) return;
     if (state.selected && state.selected.type === "data" && pt.errorBar) {
       const dx = p.x - pt.x;
       const dy = p.y - pt.y;
@@ -1587,6 +1761,8 @@
     if (canvas.width !== displayImage.width || canvas.height !== displayImage.height) {
       canvas.width = displayImage.width;
       canvas.height = displayImage.height;
+      if (state.viewFit) updateFitZoom();
+      else applyViewZoom();
     }
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1779,11 +1955,12 @@
     state.measurements.forEach((m, idx) => {
       if (m.type === "distance") drawDistanceMeasurement(m, idx, s);
       else if (m.type === "angle") drawAngleMeasurement(m, idx, s);
+      else if (m.type === "area") drawAreaMeasurement(m, idx, s);
     });
   }
 
   function drawDistanceMeasurement(m, idx, s) {
-    const color = "#305c8a";
+    const color = MEASUREMENT_COLORS.distance;
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.8 * s;
@@ -1801,7 +1978,7 @@
   }
 
   function drawAngleMeasurement(m, idx, s) {
-    const color = "#7a3d8a";
+    const color = MEASUREMENT_COLORS.angle;
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.8 * s;
@@ -1840,6 +2017,27 @@
     ctx.arc(b.x, b.y, r, start, start + delta, counterclockwise);
     ctx.stroke();
     ctx.restore();
+  }
+
+  function drawAreaMeasurement(m, idx, s) {
+    const color = MEASUREMENT_COLORS.area;
+    const [first] = m.points;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.8 * s;
+    ctx.beginPath();
+    ctx.moveTo(first.x, first.y);
+    for (const p of m.points.slice(1)) ctx.lineTo(p.x, p.y);
+    ctx.closePath();
+    ctx.globalAlpha = 0.16;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    forEachMeasurementPoint(m, (p, key) => drawMeasurementEndpoint(p, color, idx, key, s));
+    drawPointLabel(first, `#${idx + 1}: ${measurementValueText(m)}`, color, s, { offsetX: 12 * s, offsetY: -12 * s });
   }
 
   function drawMeasurementEndpoint(p, color, idx, key, s) {
@@ -1895,7 +2093,7 @@
     const pending = state.pendingMeasurement;
     if (!pending || !pending.points.length) return;
     const cursor = state.pointerInside && state.cursor ? state.cursor : null;
-    const color = pending.type === "angle" ? "#7a3d8a" : "#305c8a";
+    const color = MEASUREMENT_COLORS[pending.type];
 
     ctx.save();
     ctx.strokeStyle = color;
@@ -1907,17 +2105,19 @@
     if (pts.length >= 2) {
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      if (pending.type === "area" && pts.length >= 3) ctx.closePath();
       ctx.stroke();
     }
     ctx.restore();
 
-    pending.points.forEach((p) => {
+    pending.points.forEach((p, key) => {
+      const closingVertex = pending.type === "area" && key === 0 && pending.points.length >= 3;
       ctx.save();
       ctx.fillStyle = color;
       ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
       ctx.lineWidth = 1.4 * s;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 5 * s, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, (closingVertex ? 7 : 5) * s, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -1942,6 +2142,7 @@
   // --- Zoom panel ---------------------------------------------------------
 
   function drawZoom() {
+    if (previewContent.hidden) return;
     zoomCtx.imageSmoothingEnabled = false;
 
     if (!state.image || !state.cursor || !state.pointerInside) {
@@ -2062,13 +2263,11 @@
       if (state.scale.a) marker(state.scale.a, "#2a8c5f", null, isSelectedScale("a"));
       if (state.scale.b) marker(state.scale.b, "#2a8c5f", null, isSelectedScale("b"));
       state.measurements.forEach((m, i) => {
-        const color = m.type === "angle" ? "#7a3d8a" : "#305c8a";
-        marker(m.a, color, color, isSelectedMeasurement(i, "a"));
-        marker(m.b, color, color, isSelectedMeasurement(i, "b"));
-        if (m.c) marker(m.c, color, color, isSelectedMeasurement(i, "c"));
+        const color = MEASUREMENT_COLORS[m.type];
+        forEachMeasurementPoint(m, (p, key) => marker(p, color, color, isSelectedMeasurement(i, key)));
       });
       if (state.pendingMeasurement) {
-        const color = state.pendingMeasurement.type === "angle" ? "#7a3d8a" : "#305c8a";
+        const color = MEASUREMENT_COLORS[state.pendingMeasurement.type];
         state.pendingMeasurement.points.forEach((p) => marker(p, color, color, false));
       }
     } else if (state.activeTab === "edit" && window.DigitizerImageEdit) {
@@ -2442,8 +2641,8 @@
       measurementsNote.textContent = "";
     } else if (!state.measurements.length) {
       const calibratedMsg = scaleCalibrated()
-        ? "Switch to Distance or Angle mode and click points to start measuring."
-        : "Set the two scale endpoints and enter their real distance, then choose Distance or Angle mode.";
+        ? "Choose Measure distance, Measure angle, or Measure area to begin."
+        : "Choose a measurement tool. Set a scale to convert distances and areas to real units.";
       measurementsNote.textContent = calibratedMsg;
     } else {
       const calMsg = scaleCalibrated()
@@ -2459,11 +2658,12 @@
       const tdIdx = document.createElement("td");
       tdIdx.textContent = String(idx + 1);
       const tdType = document.createElement("td");
-      tdType.textContent = m.type === "angle" ? "Angle" : "Distance";
+      tdType.textContent = m.type[0].toUpperCase() + m.type.slice(1);
       const tdValue = document.createElement("td");
       tdValue.textContent = measurementValueText(m);
       const tdPts = document.createElement("td");
       tdPts.textContent = measurementEndpointsText(m);
+      if (m.type === "area") tdPts.className = "digitizer-measurement-vertices";
 
       const tdAction = document.createElement("td");
       const removeBtn = document.createElement("button");
@@ -2535,9 +2735,7 @@
       consider({ type: "scale", key: "a" }, state.scale.a);
       consider({ type: "scale", key: "b" }, state.scale.b);
       state.measurements.forEach((m, i) => {
-        consider({ type: "measurement", index: i, key: "a" }, m.a);
-        consider({ type: "measurement", index: i, key: "b" }, m.b);
-        if (m.c) consider({ type: "measurement", index: i, key: "c" }, m.c);
+        forEachMeasurementPoint(m, (pt, key) => consider({ type: "measurement", index: i, key }, pt));
       });
     }
 
@@ -2559,9 +2757,7 @@
       });
     } else if (state.activeTab === "map") {
       state.measurements.forEach((m, i) => {
-        ["a", "b", "c"].forEach((key) => {
-          const pt = m[key];
-          if (!pt) return;
+        forEachMeasurementPoint(m, (pt) => {
           const d = Math.hypot(pt.x - p.x, pt.y - p.y);
           if (d < r && d < bestDist) {
             bestDist = d;
@@ -2673,20 +2869,31 @@
   function buildMeasurementsText() {
     if (!state.measurements.length) return "";
     const unit = scaleUnit();
-    const lines = ["#,type,value,unit,p1_x,p1_y,p2_x,p2_y,p3_x,p3_y"];
+    const pointCount = state.measurements.reduce((count, m) => Math.max(count, m.points?.length || 0), 3);
+    const header = ["#", "type", "value", "unit"];
+    for (let i = 1; i <= pointCount; i++) header.push(`p${i}_x`, `p${i}_y`);
+    const lines = [header.join(",")];
     state.measurements.forEach((m, idx) => {
       const cols = [String(idx + 1), m.type];
+      let value;
+      let valueUnit;
       if (m.type === "distance") {
-        const realPx = distanceBetween(m.a, m.b);
-        const real = pixelsToReal(realPx);
-        cols.push(real != null ? String(real) : String(realPx));
-        cols.push(real != null ? (unit || "") : "px");
-        cols.push(String(m.a.x), String(m.a.y), String(m.b.x), String(m.b.y), "", "");
+        const pixels = distanceBetween(m.a, m.b);
+        const real = pixelsToReal(pixels);
+        value = real ?? pixels;
+        valueUnit = real != null ? unit : "px";
+      } else if (m.type === "area") {
+        const pixels = polygonArea(m.points);
+        const real = pixelsToReal(pixels, 2);
+        value = real ?? pixels;
+        valueUnit = areaUnit(real != null);
       } else {
-        cols.push(String(angleAtVertex(m.a, m.b, m.c)));
-        cols.push("deg");
-        cols.push(String(m.a.x), String(m.a.y), String(m.b.x), String(m.b.y), String(m.c.x), String(m.c.y));
+        value = angleAtVertex(m.a, m.b, m.c);
+        valueUnit = "deg";
       }
+      cols.push(String(value), /[",\r\n]/.test(valueUnit) ? `"${valueUnit.replaceAll('"', '""')}"` : valueUnit);
+      forEachMeasurementPoint(m, (p) => cols.push(String(p.x), String(p.y)));
+      while (cols.length < header.length) cols.push("");
       lines.push(cols.join(","));
     });
     return lines.join("\n");
@@ -2739,21 +2946,20 @@
 
   // --- Events: image loading ----------------------------------------------
 
+  sourceBtn.addEventListener("click", () => {
+    showLoadError("");
+    sourceDialog.showModal();
+  });
   uploadBtn.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
     if (file) loadImageFromBlob(file);
     fileInput.value = "";
   });
-  urlBtn.addEventListener("click", () => {
+  urlForm.addEventListener("submit", (event) => {
+    event.preventDefault();
     const url = urlInput.value.trim();
     if (url) loadImageFromSrc(url);
-  });
-  urlInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      urlBtn.click();
-    }
   });
   clearBtn.addEventListener("click", clearAll);
 
@@ -2792,8 +2998,22 @@
 
   // --- Events: tabs -------------------------------------------------------
 
-  tabButtons.forEach((btn) => {
+  tabButtons.forEach((btn, index) => {
     btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
+    btn.addEventListener("keydown", (event) => {
+      const last = tabButtons.length - 1;
+      let next;
+      switch (event.key) {
+        case "ArrowLeft": next = index === 0 ? last : index - 1; break;
+        case "ArrowRight": next = index === last ? 0 : index + 1; break;
+        case "Home": next = 0; break;
+        case "End": next = last; break;
+        default: return;
+      }
+      event.preventDefault();
+      tabButtons[next].focus();
+      setActiveTab(tabButtons[next].dataset.tab);
+    });
   });
 
   // --- Events: mode bar ---------------------------------------------------
@@ -2875,6 +3095,7 @@
   });
   canvas.addEventListener("mousedown", (e) => {
     if (!state.image || e.button !== 0) return;
+    if (state.pendingMeasurement?.type === "area") return;
     const p = clientToImage(
       e,
       state.activeTab === "plot" && state.mode === "auto-template-rect"
@@ -2957,7 +3178,15 @@
 
     // If a measurement is in progress, every click feeds it (no selection takeover).
     if (state.pendingMeasurement) {
-      state.pendingMeasurement.points.push(p);
+      const { type, points } = state.pendingMeasurement;
+      if (type === "area") {
+        if (points.length >= 3 && distanceBetween(points[0], p) <= SELECT_HIT_RADIUS_PX * displayScale()) {
+          finishAreaMeasurement();
+          return;
+        }
+        if (distanceBetween(points[points.length - 1], p) === 0) return;
+      }
+      points.push(p);
       finalizePendingIfReady();
       refreshAll();
       return;
@@ -3031,10 +3260,13 @@
       refreshAll();
       return;
     }
-    if (state.mode === "measure-distance" || state.mode === "measure-angle") {
-      const kind = state.mode === "measure-distance" ? "distance" : "angle";
+    const kind = MEASUREMENT_MODES[state.mode];
+    if (kind) {
+      if (kind === "area") {
+        canvas.focus({ preventScroll: true });
+        state.selected = null;
+      }
       state.pendingMeasurement = { type: kind, points: [p] };
-      finalizePendingIfReady();
       refreshAll();
     }
   }
@@ -3044,25 +3276,31 @@
     if (!pending) return;
     if (pending.type === "distance" && pending.points.length >= 2) {
       const [a, b] = pending.points;
-      state.measurements.push({ type: "distance", a, b });
-      state.selected = {
-        type: "measurement",
-        index: state.measurements.length - 1,
-        key: "b"
-      };
-      state.pendingMeasurement = null;
+      recordMeasurement({ type: "distance", a, b }, "b");
+    } else if (pending.type === "angle" && pending.points.length >= 3) {
+      const [a, b, c] = pending.points;
+      recordMeasurement({ type: "angle", a, b, c }, "c");
+    }
+  }
+
+  function recordMeasurement(measurement, key) {
+    state.measurements.push(measurement);
+    state.selected = { type: "measurement", index: state.measurements.length - 1, key };
+    state.pendingMeasurement = null;
+  }
+
+  function finishAreaMeasurement() {
+    const { points } = state.pendingMeasurement;
+    if (points.length < 3) {
+      flashStatus("Add at least three vertices to measure area.");
       return;
     }
-    if (pending.type === "angle" && pending.points.length >= 3) {
-      const [a, b, c] = pending.points;
-      state.measurements.push({ type: "angle", a, b, c });
-      state.selected = {
-        type: "measurement",
-        index: state.measurements.length - 1,
-        key: "c"
-      };
-      state.pendingMeasurement = null;
+    if (!validAreaPolygon(points)) {
+      flashStatus("Draw a polygon with non-crossing edges that encloses an area. Backspace removes the last vertex.");
+      return;
     }
+    recordMeasurement({ type: "area", points }, 0);
+    refreshAll();
   }
 
   canvas.addEventListener("contextmenu", (e) => {
@@ -3232,7 +3470,7 @@
   // --- Events: keyboard ---------------------------------------------------
 
   document.addEventListener("keydown", (e) => {
-    if (!state.image) return;
+    if (!state.image || sourceDialog.open || e.defaultPrevented) return;
     const ae = document.activeElement;
     const copyShortcut = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "c";
     if (copyShortcut) {
@@ -3243,8 +3481,23 @@
       return;
     }
 
-    if (isEditableElement(ae)) {
+    if (isEditableElement(ae) || ae === controlScroll) {
       return;
+    }
+
+    if (ae === canvas && state.pendingMeasurement?.type === "area") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finishAreaMeasurement();
+        return;
+      }
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        state.pendingMeasurement.points.pop();
+        if (!state.pendingMeasurement.points.length) state.pendingMeasurement = null;
+        refreshAll();
+        return;
+      }
     }
 
     if (e.key === "Tab" && state.activeTab === "plot" && state.points.length
@@ -3349,10 +3602,13 @@
         handleTransformClick(kind);
       },
       clearAnnotationState,
+      remapMeasurements,
       displayScale,
       setCanvasSize(w, h) {
         canvas.width = w;
         canvas.height = h;
+        if (state.viewFit) updateFitZoom();
+        else applyViewZoom();
       },
       redrawCanvas
     });
@@ -3375,14 +3631,64 @@
   }
 
   updateCursorZoomControls();
+  initCursorPreviewPanel();
+  const layoutObserver = new ResizeObserver(() => {
+    workspace.style.setProperty("--digitizer-header-offset", `${siteHeader.offsetHeight + 8}px`);
+    const gutter = controlScroll.offsetWidth - controlScroll.clientWidth;
+    workspace.style.setProperty("--digitizer-control-gutter", `${gutter}px`);
+  });
+  layoutObserver.observe(siteHeader);
+  layoutObserver.observe(controlScroll);
+
+  const fitObserver = new ResizeObserver(() => {
+    if (state.viewFit) fitViewZoom();
+  });
+  fitObserver.observe(canvasWrap);
+  fitObserver.observe(statusEl);
+
+  function updateNavigationVisibility() {
+    document.body.classList.toggle("digitizer-nav-hidden", window.scrollY > 4);
+  }
+
+  function initWorkspaceSnap() {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const backLink = document.querySelector(".digitizer-main > .back-link-panel");
+    let scrollTimer;
+
+    function snapIfNear() {
+      clearTimeout(scrollTimer);
+      if (workspaceArea.hidden || sourceDialog.open || reducedMotion.matches) return;
+
+      const height = window.innerHeight;
+      const { top, height: panelHeight } = (stackedWorkspace.matches ? canvasColumn : workspace).getBoundingClientRect();
+      const offset = top + (panelHeight - height) / 2;
+      const distance = Math.abs(offset);
+      const centerBand = Math.min(88, height * 0.075);
+      if (distance < 2 || distance > centerBand) return;
+
+      const current = window.scrollY;
+      const target = current + offset;
+      const maxScroll = document.documentElement.scrollHeight - height;
+      const edgeGuard = 120;
+      if (current < edgeGuard || target < edgeGuard || target > maxScroll - edgeGuard) return;
+      if (backLink.getBoundingClientRect().top < height * 0.68) return;
+
+      window.scrollTo({ top: target, behavior: "smooth" });
+    }
+
+    window.addEventListener("scroll", () => {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(snapIfNear, 120);
+    }, { passive: true });
+    window.addEventListener("scrollend", snapIfNear, { passive: true });
+  }
+
+  window.addEventListener("scroll", updateNavigationVisibility, { passive: true });
+  updateNavigationVisibility();
+  initWorkspaceSnap();
+
   setActiveTab("edit", true);
   restoreSession().then((restored) => {
     if (!restored) loadDefaultSamplePlot();
-  });
-
-  window.addEventListener("resize", () => {
-    if (!state.image) return;
-    if (state.viewFit) fitViewZoom();
-    else draw();
   });
 })();
