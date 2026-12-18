@@ -427,6 +427,26 @@ section {
   background: #fff;
 }
 
+.card-thumb-equation {
+  padding: 8%;
+}
+
+.card-thumb-wulff {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+}
+
+.card-thumb-wulff img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: auto;
+  transform: translate(-38.6%, -50.1%);
+  clip-path: inset(4% 31.7% 4% 9.3%);
+}
+
 .card-thumb-magnon {
   position: relative;
   overflow: hidden;
@@ -440,6 +460,23 @@ section {
   height: auto;
   /* Align the center of the kagome hexagon with the center of the frame. */
   transform: translate(-40.9%, -52.4%);
+}
+
+.card-thumb-difference {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+}
+
+.card-thumb-difference img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 145.85%;
+  height: auto;
+  /* Frame the comparison panel and exclude the page header and footer. */
+  transform: translate(-50.2%, -58.5%);
+  clip-path: inset(30.86% 15.52% 13.89% 15.91%);
 }
 
 .card-link:hover,
