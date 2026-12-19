@@ -427,6 +427,14 @@ section {
   background: #fff;
 }
 
+.card-thumb-align-start {
+  object-position: left top;
+}
+
+.card-thumb-sans {
+  padding-inline: 7.5%;
+}
+
 .card-thumb-equation {
   padding: 8%;
 }
@@ -472,10 +480,10 @@ section {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 145.85%;
+  width: 173%;
   height: auto;
   /* Frame the comparison panel and exclude the page header and footer. */
-  transform: translate(-50.2%, -58.5%);
+  transform: translate(-46.3%, -58.5%);
   clip-path: inset(30.86% 15.52% 13.89% 15.91%);
 }
 
