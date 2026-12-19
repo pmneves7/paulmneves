@@ -1669,7 +1669,7 @@
   function drawRemoveOverlays(ctx, scale) {
     const state = hooks.getState();
     const edit = state.edit;
-    drawRemoveSelection(ctx, edit.removeSelection, scale);
+    if (state.overlays.edit.removal) drawRemoveSelection(ctx, edit.removeSelection, scale);
 
     if (edit.removeDrag && edit.removeDrag.kind === "rect") {
       drawRemoveSelection(ctx, { kind: "rect", a: edit.removeDrag.startPt, b: edit.removeDrag.currentPt }, scale);
@@ -1701,10 +1701,12 @@
 
     const s = scale;
     const edit = state.edit;
+    const overlays = state.overlays.edit;
     const srcW = state.image.width;
     const srcH = state.image.height;
 
-    const dp = getPerspDisplayOverlay(state);
+    const showPerspective = overlays.perspective || state.editDrag?.kind === "persp";
+    const dp = showPerspective ? getPerspDisplayOverlay(state) : null;
     if (dp) {
       strokePerspQuad(ctx, dp, s);
 
@@ -1734,12 +1736,13 @@
       ctx.restore();
     }
 
-    if (shouldDrawLensCenter(edit, state, srcW, srcH) && edit.lensCenter) {
+    if (overlays.lensCenter && edit.lensCenter && shouldDrawLensCenter(edit, state, srcW, srcH)) {
       const p = previewMeta.mapSourceToDisplay(edit.lensCenter);
       if (p) drawHandle(ctx, p, "#a25d12", "C", s, state.mode === "edit-lens-center");
     }
 
-    if (edit.crop && previewCanvas && !hasActivePerspective(edit, srcW, srcH)) {
+    const showCrop = overlays.crop || state.editDrag?.kind === "crop";
+    if (showCrop && edit.crop && previewCanvas && !hasActivePerspective(edit, srcW, srcH)) {
       const crop = edit.crop;
       ctx.save();
       ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
@@ -1889,6 +1892,7 @@
   function findPerspHandleHit(p) {
     const state = hooks.getState();
     if (!state.image || state.activeTab !== "edit") return null;
+    if (!state.overlays.edit.perspective) return null;
     if (!shouldDrawPerspectiveOverlay(state.edit, state, state.image.width, state.image.height)) {
       return null;
     }
@@ -1925,6 +1929,7 @@
   function drawZoomPerspOverlay(zoomCtx, sx, sy, k, marker) {
     const state = hooks.getState();
     if (!state.image || !previewMeta) return;
+    if (!state.overlays.edit.perspective && state.editDrag?.kind !== "persp") return;
     ensurePreview(false);
     const dp = getPerspDisplayOverlay(state);
     if (!dp) return;
@@ -2121,7 +2126,7 @@
 
     if (state.mode === "edit-crop") {
       clearPerspective(state);
-      const handle = state.edit.crop ? findCropHandle(p, state.edit.crop) : null;
+      const handle = state.overlays.edit.crop && state.edit.crop ? findCropHandle(p, state.edit.crop) : null;
       if (handle) {
         state.editDrag = { kind: "crop", handle, startPt: p, startCrop: { ...state.edit.crop }, moved: false };
       } else if (state.edit.cropAwaitingDraw || !state.edit.crop) {
@@ -2137,7 +2142,7 @@
     }
 
     if (state.mode === "edit-persp") {
-      const handle = findPerspHandle(p, state);
+      const handle = state.overlays.edit.perspective ? findPerspHandle(p, state) : null;
       if (handle) {
         state.selected = { type: "persp", key: handle };
         state.editDrag = { kind: "persp", handle, startPt: p, moved: false };

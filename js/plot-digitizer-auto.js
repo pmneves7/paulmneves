@@ -1426,9 +1426,9 @@
 
     const s = scale || 1;
 
-    drawExcludedMaskOverlay(ctx, auto.mask, w, h);
+    if (state.overlays.plot.search) drawExcludedMaskOverlay(ctx, auto.mask, w, h);
 
-    if (auto.templateRect) {
+    if (state.overlays.plot.kernel && auto.templateRect) {
       drawTemplateOverlay(
         ctx,
         auto.templateRect,

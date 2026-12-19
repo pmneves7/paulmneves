@@ -10,7 +10,7 @@
   <title>Figure cleanup and digitizer | Paul M. Neves</title>
   <link rel="canonical" href="https://paulmneves.com/tools/plot-digitizer.html" />
   <link rel="icon" type="image/png" href="../media/favicon.png" />
-  <link rel="stylesheet" href="../css/site.css?v=20261218-6" />
+  <link rel="stylesheet" href="../css/site.css?v=20261218-8" />
 </head>
 <body class="digitizer-page">
   <header>
@@ -102,49 +102,104 @@
                 <button type="button" class="tool-inline-button" id="dig-clear-calibrations" title="Remove axis and scale calibration, digitized points, and measurements">Clear all calibrations and points</button>
                 <button type="button" class="digitizer-mode-btn digitizer-mode-cancel" id="dig-edit-cancel-action" hidden>Cancel region</button>
               </div>
-              <div class="digitizer-view-controls" role="group" aria-label="Plot zoom">
-                <button type="button" class="tool-inline-button digitizer-zoom-button" id="dig-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
-                <output id="dig-view-zoom" aria-live="polite">100%</output>
-                <button type="button" class="tool-inline-button digitizer-zoom-button" id="dig-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-                <button type="button" class="tool-inline-button digitizer-zoom-button digitizer-fit-button" id="dig-zoom-fit">Fit</button>
+              <div class="digitizer-view-tools">
+                <div class="digitizer-view-controls" role="group" aria-label="Plot zoom">
+                  <button type="button" class="tool-inline-button digitizer-zoom-button" id="dig-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+                  <output id="dig-view-zoom" aria-live="polite">100%</output>
+                  <button type="button" class="tool-inline-button digitizer-zoom-button" id="dig-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+                  <button type="button" class="tool-inline-button digitizer-zoom-button digitizer-fit-button" id="dig-zoom-fit">Fit</button>
+                </div>
+                <div class="digitizer-overlay-controls" role="group" aria-label="Cleanup overlays" data-tab-pane="edit">
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="crop" aria-label="Crop guides" title="Show or hide crop guides" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v14h14M3 7h14v14"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="perspective" aria-label="Perspective guides" title="Show or hide perspective guides" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12l3 14H3zM12 5v14M5 12h14"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="lensCenter" aria-label="Distortion center" title="Show or hide the distortion center" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 3v6m0 6v6M3 12h6m6 0h6"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="removal" aria-label="Pixel removal selection" title="Show or hide the pixel removal selection" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="2 2"/><path d="M9 9l6 6m0-6-6 6"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                </div>
               </div>
             </div>
             <div class="digitizer-mode-panel" data-tab-pane="plot" hidden>
               <p class="tool-note">Set two reference points on each axis and enter their values. Then add points by hand or use <em>Auto digitize</em>.</p>
-              <div class="digitizer-mode-bar" role="toolbar" aria-label="Plot mode">
-                <button type="button" class="digitizer-mode-btn" data-mode="y1">Set Y₁</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="y2">Set Y₂</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="x1">Set X₁</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="x2">Set X₂</button>
-                <label class="digitizer-mode-link" title="Keep X₁ at the same pixel position as Y₁ (shared origin)">
-                  <input type="checkbox" id="dig-link-origin" />
-                  Link X₁ = Y₁
-                </label>
-                <button type="button" class="digitizer-mode-btn" data-mode="add" disabled>Add points</button>
+              <div class="digitizer-mode-row">
+                <div class="digitizer-mode-bar" role="toolbar" aria-label="Plot mode">
+                  <button type="button" class="digitizer-mode-btn" data-mode="y1">Set Y₁</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="y2">Set Y₂</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="x1">Set X₁</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="x2">Set X₂</button>
+                  <label class="digitizer-mode-link" title="Keep X₁ at the same pixel position as Y₁ (shared origin)">
+                    <input type="checkbox" id="dig-link-origin" />
+                    Link X₁ = Y₁
+                  </label>
+                  <button type="button" class="digitizer-mode-btn" data-mode="add" disabled>Add points</button>
+                </div>
+                <div class="digitizer-overlay-controls" role="group" aria-label="Plot overlays">
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="axes" aria-label="Axis markers" title="Show or hide axis markers" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v15h15M3 9h4m7 8v4"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="kernel" aria-label="Kernel box" title="Show or hide the marker kernel box" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/><path d="M12 9v6m-3-3h6"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="search" aria-label="Search region" title="Show or hide the search region" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 16V9l6-2 3 5-4 4z" stroke-dasharray="2 2"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="points" aria-label="Digitized points" title="Show or hide digitized points and error bars" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="6" cy="16" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="18" cy="12" r="2"/></g><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                </div>
               </div>
             </div>
             <div class="digitizer-mode-panel" data-tab-pane="colormap" hidden>
               <p class="tool-note">Set the axis references, then draw rectangles around the data region and the colorbar.</p>
-              <div class="digitizer-mode-bar" role="toolbar" aria-label="2D colormap mode">
-                <button type="button" class="digitizer-mode-btn" data-mode="cm-y1">Set Y₁</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="cm-y2">Set Y₂</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="cm-x1">Set X₁</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="cm-x2">Set X₂</button>
-                <label class="digitizer-mode-link" title="Keep X₁ at the same pixel position as Y₁ (shared origin)"><input type="checkbox" id="cm-link-origin" /> Link X₁ = Y₁</label>
-                <button type="button" class="digitizer-mode-btn" data-mode="cm-plot">Draw data region</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="cm-bar">Draw colorbar</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="cm-c1">Set C₁</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="cm-c2">Set C₂</button>
+              <div class="digitizer-mode-row">
+                <div class="digitizer-mode-bar" role="toolbar" aria-label="2D colormap mode">
+                  <button type="button" class="digitizer-mode-btn" data-mode="cm-y1">Set Y₁</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="cm-y2">Set Y₂</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="cm-x1">Set X₁</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="cm-x2">Set X₂</button>
+                  <label class="digitizer-mode-link" title="Keep X₁ at the same pixel position as Y₁ (shared origin)"><input type="checkbox" id="cm-link-origin" /> Link X₁ = Y₁</label>
+                  <button type="button" class="digitizer-mode-btn" data-mode="cm-plot">Draw data region</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="cm-bar">Draw colorbar</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="cm-c1">Set C₁</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="cm-c2">Set C₂</button>
+                </div>
+                <div class="digitizer-overlay-controls" role="group" aria-label="Colormap overlays">
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="axes" aria-label="Axis markers" title="Show or hide axis markers" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v15h15M3 9h4m7 8v4"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="region" aria-label="Data region" title="Show or hide the data region and grid" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 12h16M12 4v16"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="colorbar" aria-label="Colorbar guides" title="Show or hide the colorbar region and markers" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18" rx="1"/><path d="M8 9h8m-8 6h8m2-8h3m-3 10h3"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                </div>
               </div>
             </div>
             <div class="digitizer-mode-panel" data-tab-pane="map" hidden>
               <p class="tool-note">Set a known distance to measure in real units. Choose distance, angle, or area.</p>
-              <div class="digitizer-mode-bar" role="toolbar" aria-label="Map mode">
-                <button type="button" class="digitizer-mode-btn" data-mode="scale-a">Set scale P₁</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="scale-b">Set scale P₂</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="measure-distance">Measure distance</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="measure-angle">Measure angle</button>
-                <button type="button" class="digitizer-mode-btn" data-mode="measure-area">Measure area</button>
+              <div class="digitizer-mode-row">
+                <div class="digitizer-mode-bar" role="toolbar" aria-label="Map mode">
+                  <button type="button" class="digitizer-mode-btn" data-mode="scale-a">Set scale P₁</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="scale-b">Set scale P₂</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="measure-distance">Measure distance</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="measure-angle">Measure angle</button>
+                  <button type="button" class="digitizer-mode-btn" data-mode="measure-area">Measure area</button>
+                </div>
+                <div class="digitizer-overlay-controls" role="group" aria-label="Map overlays">
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="scale" aria-label="Scale guides" title="Show or hide the scale markers and line" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v8H4zM8 8v4m4-4v3m4-3v4"/><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                  <button type="button" class="digitizer-overlay-btn" data-overlay="measurements" aria-label="Measurements" title="Show or hide measurements" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 18 6-12 8 12z"/><g fill="currentColor" stroke="none"><circle cx="5" cy="18" r="1.9"/><circle cx="11" cy="6" r="1.9"/><circle cx="19" cy="18" r="1.9"/></g><path class="digitizer-overlay-slash" d="M3 3l18 18"/></svg>
+                  </button>
+                </div>
               </div>
             </div>
             <div class="digitizer-canvas-wrap is-editing" id="dig-canvas-wrap">
@@ -410,14 +465,6 @@
                   <div class="tool-collapsible-body digitizer-group-body">
                     <div class="digitizer-axis-fields">
                       <div class="tool-field">
-                        <label for="dig-y1-val">Y₁ value</label>
-                        <input type="number" step="any" id="dig-y1-val" placeholder="e.g. 0" />
-                      </div>
-                      <div class="tool-field">
-                        <label for="dig-y2-val">Y₂ value</label>
-                        <input type="number" step="any" id="dig-y2-val" placeholder="e.g. 1" />
-                      </div>
-                      <div class="tool-field">
                         <label for="dig-x1-val">X₁ value</label>
                         <input type="number" step="any" id="dig-x1-val" placeholder="e.g. 0" />
                       </div>
@@ -425,10 +472,18 @@
                         <label for="dig-x2-val">X₂ value</label>
                         <input type="number" step="any" id="dig-x2-val" placeholder="e.g. 10" />
                       </div>
+                      <div class="tool-field">
+                        <label for="dig-y1-val">Y₁ value</label>
+                        <input type="number" step="any" id="dig-y1-val" placeholder="e.g. 0" />
+                      </div>
+                      <div class="tool-field">
+                        <label for="dig-y2-val">Y₂ value</label>
+                        <input type="number" step="any" id="dig-y2-val" placeholder="e.g. 1" />
+                      </div>
                     </div>
                     <div class="digitizer-axis-actions">
-                      <button type="button" class="tool-inline-button" id="dig-swap-y">Swap Y₁ ↔ Y₂</button>
                       <button type="button" class="tool-inline-button" id="dig-swap-x">Swap X₁ ↔ X₂</button>
+                      <button type="button" class="tool-inline-button" id="dig-swap-y">Swap Y₁ ↔ Y₂</button>
                     </div>
                     <h3 class="digitizer-group-heading">Axis options</h3>
                     <div class="digitizer-axis-options">
@@ -773,9 +828,9 @@
   </footer>
 
   <script src="../js/site.js"></script>
-  <script src="../js/plot-digitizer-edit.js?v=20261218-6"></script>
-  <script src="../js/plot-digitizer-auto.js?v=20260724-5"></script>
-  <script src="../js/plot-digitizer-colormap.js?v=20261008-2"></script>
-  <script src="../js/plot-digitizer.js?v=20261218-6"></script>
+  <script src="../js/plot-digitizer-edit.js?v=20261218-8"></script>
+  <script src="../js/plot-digitizer-auto.js?v=20261218-8"></script>
+  <script src="../js/plot-digitizer-colormap.js?v=20261218-8"></script>
+  <script src="../js/plot-digitizer.js?v=20261218-8"></script>
 </body>
 </html>

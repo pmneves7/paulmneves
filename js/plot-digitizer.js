@@ -30,6 +30,7 @@
 
   const tabButtons = Array.from(document.querySelectorAll(".digitizer-tab"));
   const tabPanes = Array.from(document.querySelectorAll("[data-tab-pane]"));
+  const overlayButtons = document.querySelectorAll(".digitizer-overlay-btn");
 
   const swapYBtn = document.getElementById("dig-swap-y");
   const swapXBtn = document.getElementById("dig-swap-x");
@@ -130,6 +131,12 @@
     mode: null,
     cursor: null,
     pointerInside: false,
+    overlays: {
+      edit: { crop: true, perspective: true, lensCenter: true, removal: true },
+      plot: { axes: true, kernel: true, search: true, points: true },
+      colormap: { axes: true, region: true, colorbar: true },
+      map: { scale: true, measurements: true }
+    },
 
     // Plot mode state
     calibration: { y1: null, y2: null, x1: null, x2: null },
@@ -1044,7 +1051,7 @@
         return;
       }
       if (state.mode === "add") {
-        statusEl.textContent = "Click to add a data point. Right-click a point (or use the table) to remove it.";
+        statusEl.textContent = "Click to add a data point. Shift-click to add one near an existing marker. Right-click a point (or use the table) to remove it.";
         return;
       }
       if (PLOT_MODE_LABELS[state.mode]) {
@@ -1773,13 +1780,15 @@
     const s = displayScale();
 
     if (state.activeTab === "plot") {
-      drawAxisLines(s);
-      drawCalibrationMarkers(s);
-      drawDataPoints(s);
+      if (state.overlays.plot.axes) {
+        drawAxisLines(s);
+        drawCalibrationMarkers(s);
+      }
+      if (state.overlays.plot.points) drawDataPoints(s);
       if (window.DigitizerAuto) window.DigitizerAuto.drawOverlays(ctx, s);
     } else if (state.activeTab === "map") {
-      drawScaleAnnotation(s);
-      drawMeasurements(s);
+      if (state.overlays.map.scale) drawScaleAnnotation(s);
+      if (state.overlays.map.measurements) drawMeasurements(s);
       drawPendingMeasurement(s);
     } else if (state.activeTab === "edit" && window.DigitizerImageEdit) {
       window.DigitizerImageEdit.drawOverlays(ctx, s);
@@ -2208,12 +2217,14 @@
       if (window.DigitizerAuto && window.DigitizerAuto.drawZoomOverlays) {
         window.DigitizerAuto.drawZoomOverlays(zoomCtx, sx, sy, k);
       }
-      const cal = state.calibration;
-      if (cal.y1) marker(cal.y1, "#1f4163", null, isSelectedCalibration("y1"));
-      if (cal.y2) marker(cal.y2, "#1f4163", null, isSelectedCalibration("y2"));
-      if (cal.x1) marker(cal.x1, "#a25d12", null, isSelectedCalibration("x1"));
-      if (cal.x2) marker(cal.x2, "#a25d12", null, isSelectedCalibration("x2"));
-      state.points.forEach((p, i) => {
+      if (state.overlays.plot.axes) {
+        const cal = state.calibration;
+        if (cal.y1) marker(cal.y1, "#1f4163", null, isSelectedCalibration("y1"));
+        if (cal.y2) marker(cal.y2, "#1f4163", null, isSelectedCalibration("y2"));
+        if (cal.x1) marker(cal.x1, "#a25d12", null, isSelectedCalibration("x1"));
+        if (cal.x2) marker(cal.x2, "#a25d12", null, isSelectedCalibration("x2"));
+      }
+      if (state.overlays.plot.points) state.points.forEach((p, i) => {
         marker(p, "#d92626", "#d92626", isSelectedDataIndex(i));
         if (p.errorBar && p.errorBar.top && p.errorBar.bottom) {
           const topX = (p.errorBar.top.x - sx) * k;
@@ -2260,12 +2271,16 @@
     } else if (state.activeTab === "colormap" && window.DigitizerColormap) {
       window.DigitizerColormap.drawZoom(zoomCtx, sx, sy, k, marker);
     } else if (state.activeTab === "map") {
-      if (state.scale.a) marker(state.scale.a, "#2a8c5f", null, isSelectedScale("a"));
-      if (state.scale.b) marker(state.scale.b, "#2a8c5f", null, isSelectedScale("b"));
-      state.measurements.forEach((m, i) => {
-        const color = MEASUREMENT_COLORS[m.type];
-        forEachMeasurementPoint(m, (p, key) => marker(p, color, color, isSelectedMeasurement(i, key)));
-      });
+      if (state.overlays.map.scale) {
+        if (state.scale.a) marker(state.scale.a, "#2a8c5f", null, isSelectedScale("a"));
+        if (state.scale.b) marker(state.scale.b, "#2a8c5f", null, isSelectedScale("b"));
+      }
+      if (state.overlays.map.measurements) {
+        state.measurements.forEach((m, i) => {
+          const color = MEASUREMENT_COLORS[m.type];
+          forEachMeasurementPoint(m, (p, key) => marker(p, color, color, isSelectedMeasurement(i, key)));
+        });
+      }
       if (state.pendingMeasurement) {
         const color = MEASUREMENT_COLORS[state.pendingMeasurement.type];
         state.pendingMeasurement.points.forEach((p) => marker(p, color, color, false));
@@ -2696,7 +2711,9 @@
 
   // --- Hit testing --------------------------------------------------------
 
-  function findHit(p) {
+  function findHit(p, shiftKey) {
+    if (shiftKey && state.activeTab === "plot" && state.mode === "add") return null;
+
     const r = SELECT_HIT_RADIUS_PX * displayScale();
     let best = null;
     let bestDist = Infinity;
@@ -2711,7 +2728,8 @@
     };
 
     if (state.activeTab === "plot") {
-      if (window.DigitizerAuto) {
+      const { axes, kernel, points } = state.overlays.plot;
+      if (kernel && window.DigitizerAuto) {
         const templateHandle = window.DigitizerAuto.findTemplateHandleHit(p);
         if (templateHandle) {
           consider(
@@ -2719,24 +2737,34 @@
             window.DigitizerAuto.getTemplateHandlePoint(templateHandle)
           );
         }
-      }
-      if (window.DigitizerAuto && window.DigitizerAuto.findTemplateMarkerHit(p)) {
-        consider({ type: "auto-template-marker" }, window.DigitizerAuto.getTemplateMarker());
-      }
-      for (const key of CALIBRATION_KEYS) consider({ type: "calibration", key }, state.calibration[key]);
-      state.points.forEach((pt, i) => {
-        if (pt.errorBar) {
-          consider({ type: "data-error", index: i, key: "top" }, pt.errorBar.top);
-          consider({ type: "data-error", index: i, key: "bottom" }, pt.errorBar.bottom);
+        if (window.DigitizerAuto.findTemplateMarkerHit(p)) {
+          consider({ type: "auto-template-marker" }, window.DigitizerAuto.getTemplateMarker());
         }
-        consider({ type: "data", index: i }, pt);
-      });
+      }
+      if (axes) {
+        for (const key of CALIBRATION_KEYS) {
+          consider({ type: "calibration", key }, state.calibration[key]);
+        }
+      }
+      if (points) {
+        state.points.forEach((pt, i) => {
+          if (pt.errorBar) {
+            consider({ type: "data-error", index: i, key: "top" }, pt.errorBar.top);
+            consider({ type: "data-error", index: i, key: "bottom" }, pt.errorBar.bottom);
+          }
+          consider({ type: "data", index: i }, pt);
+        });
+      }
     } else if (state.activeTab === "map") {
-      consider({ type: "scale", key: "a" }, state.scale.a);
-      consider({ type: "scale", key: "b" }, state.scale.b);
-      state.measurements.forEach((m, i) => {
-        forEachMeasurementPoint(m, (pt, key) => consider({ type: "measurement", index: i, key }, pt));
-      });
+      if (state.overlays.map.scale) {
+        consider({ type: "scale", key: "a" }, state.scale.a);
+        consider({ type: "scale", key: "b" }, state.scale.b);
+      }
+      if (state.overlays.map.measurements) {
+        state.measurements.forEach((m, i) => {
+          forEachMeasurementPoint(m, (pt, key) => consider({ type: "measurement", index: i, key }, pt));
+        });
+      }
     }
 
     return best;
@@ -2747,7 +2775,7 @@
     let best = null;
     let bestDist = Infinity;
 
-    if (state.activeTab === "plot") {
+    if (state.activeTab === "plot" && state.overlays.plot.points) {
       state.points.forEach((pt, i) => {
         const d = Math.hypot(pt.x - p.x, pt.y - p.y);
         if (d < r && d < bestDist) {
@@ -2755,7 +2783,7 @@
           best = { kind: "data", index: i };
         }
       });
-    } else if (state.activeTab === "map") {
+    } else if (state.activeTab === "map" && state.overlays.map.measurements) {
       state.measurements.forEach((m, i) => {
         forEachMeasurementPoint(m, (pt) => {
           const d = Math.hypot(pt.x - p.x, pt.y - p.y);
@@ -3022,6 +3050,16 @@
     btn.addEventListener("click", () => setMode(btn.dataset.mode));
   });
 
+  overlayButtons.forEach((button) => {
+    const visibility = state.overlays[button.closest("[data-tab-pane]").dataset.tabPane];
+    const key = button.dataset.overlay;
+    button.addEventListener("click", () => {
+      visibility[key] = !visibility[key];
+      button.setAttribute("aria-pressed", String(visibility[key]));
+      redrawCanvas();
+    });
+  });
+
   if (editCancelBtn) {
     editCancelBtn.addEventListener("click", () => {
       if (window.DigitizerImageEdit) {
@@ -3095,6 +3133,7 @@
   });
   canvas.addEventListener("mousedown", (e) => {
     if (!state.image || e.button !== 0) return;
+    state.suppressNextClick = false;
     if (state.pendingMeasurement?.type === "area") return;
     const p = clientToImage(
       e,
@@ -3115,7 +3154,7 @@
     }
 
     if (state.activeTab === "plot" || state.activeTab === "map") {
-      const hit = findHit(p);
+      const hit = findHit(p, e.shiftKey);
       if (hit) {
         canvas.focus({ preventScroll: true });
         state.selected = hit;
@@ -3200,7 +3239,7 @@
     }
 
     // Otherwise: clicking an existing marker / endpoint selects it.
-    const hit = findHit(p);
+    const hit = findHit(p, e.shiftKey);
     if (hit) {
       state.selected = hit;
       snapCursorToSelection();

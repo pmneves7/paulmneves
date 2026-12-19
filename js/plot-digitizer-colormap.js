@@ -2,6 +2,7 @@
   "use strict";
 
   const MODES = new Set(["cm-x1", "cm-x2", "cm-y1", "cm-y2", "cm-plot", "cm-bar", "cm-c1", "cm-c2", "cm-pick-nan", "cm-run"]);
+  const AXIS_KEYS = ["y1", "y2", "x1", "x2"];
   const labels = { "cm-x1": "X₁", "cm-x2": "X₂", "cm-y1": "Y₁", "cm-y2": "Y₂", "cm-plot": "data region", "cm-bar": "colorbar", "cm-c1": "C₁ colorbar reference", "cm-c2": "C₂ colorbar reference", "cm-pick-nan": "NaN color" };
   let hooks;
   const $ = (id) => document.getElementById(id);
@@ -200,15 +201,134 @@
   function handleHit(r,p) { if(!validRect(r)) return null; for(const [key,h] of Object.entries(handles(r))) if(Math.hypot(h.x-p.x,h.y-p.y)<=11) return key; return null; }
   function drawRect(ctx,r,color,label,s){if(!validRect(r))return;ctx.save();ctx.strokeStyle=color;ctx.lineWidth=2*s;ctx.setLineDash([6*s,4*s]);ctx.strokeRect(r.x,r.y,r.w,r.h);ctx.setLineDash([]);ctx.fillStyle=color;ctx.font=`bold ${12*s}px system-ui`;ctx.fillText(label,r.x+4*s,r.y+15*s);for(const h of Object.values(handles(r))){ctx.beginPath();ctx.arc(h.x,h.y,4*s,0,Math.PI*2);ctx.fillStyle="#fff";ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=1.5*s;ctx.stroke();}ctx.restore();}
   function drawCalibrationMarker(ctx,p,color,label,selected,s){ctx.save();if(selected){ctx.strokeStyle="#f1c054";ctx.lineWidth=2.5*s;ctx.beginPath();ctx.arc(p.x,p.y,12*s,0,Math.PI*2);ctx.stroke();}ctx.fillStyle="rgba(255,255,255,.92)";ctx.strokeStyle=color;ctx.lineWidth=2*s;ctx.beginPath();ctx.arc(p.x,p.y,8*s,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(p.x-10*s,p.y);ctx.lineTo(p.x+10*s,p.y);ctx.moveTo(p.x,p.y-10*s);ctx.lineTo(p.x,p.y+10*s);ctx.stroke();ctx.font=`bold ${12*s}px system-ui`;ctx.fillStyle=color;ctx.fillText(label,p.x+11*s,p.y-9*s);ctx.restore();}
-  function draw(ctx,s){const cm=initState();if(cm.cal.y1&&cm.cal.y2){ctx.save();ctx.strokeStyle="rgba(31,65,99,.65)";ctx.lineWidth=1.5*s;ctx.beginPath();ctx.moveTo(cm.cal.y1.x,cm.cal.y1.y);ctx.lineTo(cm.cal.y2.x,cm.cal.y2.y);ctx.stroke();ctx.restore();}if(cm.cal.x1&&cm.cal.x2){ctx.save();ctx.strokeStyle="rgba(162,93,18,.65)";ctx.lineWidth=1.5*s;ctx.beginPath();ctx.moveTo(cm.cal.x1.x,cm.cal.x1.y);ctx.lineTo(cm.cal.x2.x,cm.cal.x2.y);ctx.stroke();ctx.restore();}if(cm.colorCal.c1&&cm.colorCal.c2){ctx.save();ctx.strokeStyle="rgba(122,61,138,.75)";ctx.lineWidth=1.5*s;ctx.beginPath();ctx.moveTo(cm.colorCal.c1.x,cm.colorCal.c1.y);ctx.lineTo(cm.colorCal.c2.x,cm.colorCal.c2.y);ctx.stroke();ctx.restore();}["y1","y2","x1","x2"].forEach(k=>{const p=cm.cal[k];if(p)drawCalibrationMarker(ctx,p,k[0]==="y"?"#1f4163":"#a25d12",k.toUpperCase(),cm.selectedKey===k,s);});["c1","c2"].forEach(k=>{const p=cm.colorCal[k];if(p)drawCalibrationMarker(ctx,p,"#7a3d8a",k.toUpperCase(),cm.selectedKey===k,s);});drawRect(ctx,cm.plot,"#19a974","data",s);drawRect(ctx,cm.bar,"#d68100","colorbar",s);if(cm.drag)drawRect(ctx,rect(cm.drag.start,cm.drag.current),"#fff","",s);}
+  function drawCalibrationLine(ctx, a, b, color, s) {
+    if (!a || !b) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5 * s;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function draw(ctx, s) {
+    const cm = initState();
+    const { axes, region, colorbar } = state().overlays.colormap;
+    if (axes) {
+      drawCalibrationLine(ctx, cm.cal.y1, cm.cal.y2, "rgba(31,65,99,.65)", s);
+      drawCalibrationLine(ctx, cm.cal.x1, cm.cal.x2, "rgba(162,93,18,.65)", s);
+    }
+    if (colorbar) drawCalibrationLine(ctx, cm.colorCal.c1, cm.colorCal.c2, "rgba(122,61,138,.75)", s);
+    if (axes) {
+      for (const key of AXIS_KEYS) {
+        const p = cm.cal[key];
+        const color = key[0] === "y" ? "#1f4163" : "#a25d12";
+        if (p) drawCalibrationMarker(ctx, p, color, key.toUpperCase(), cm.selectedKey === key, s);
+      }
+    }
+    if (colorbar) {
+      for (const [key, p] of Object.entries(cm.colorCal)) {
+        if (p) drawCalibrationMarker(ctx, p, "#7a3d8a", key.toUpperCase(), cm.selectedKey === key, s);
+      }
+    }
+    if (region) drawRect(ctx, cm.plot, "#19a974", "data", s);
+    if (colorbar) drawRect(ctx, cm.bar, "#d68100", "colorbar", s);
+    if (cm.drag) drawRect(ctx, rect(cm.drag.start, cm.drag.current), "#fff", "", s);
+  }
+
   function applyHandle(r,key,p) { let l=r.x,t=r.y,rr=r.x+r.w,b=r.y+r.h; if(key.includes("w")) l=Math.min(p.x,rr-3); if(key.includes("e")) rr=Math.max(p.x,l+3); if(key.includes("n")) t=Math.min(p.y,b-3); if(key.includes("s")) b=Math.max(p.y,t+3); r.x=l;r.y=t;r.w=rr-l;r.h=b-t; }
-  function onMouseDown(p){const cm=initState(); for(const name of ["plot","bar"]){const key=handleHit(cm[name],p);if(key){cm.rectDrag={name,key};cm.suppressClick=true;return true;}} for(const [group, refs] of [["cal",cm.cal],["color",cm.colorCal]])for(const [key,q] of Object.entries(refs)){if(q&&Math.hypot(q.x-p.x,q.y-p.y)<=11){cm.selectedKey=key;cm.pointDrag={group,key};cm.suppressClick=true;hooks.redrawCanvas();return true;}}const m=state().mode;if(m==="cm-plot"||m==="cm-bar"){cm.drag={kind:m,start:p,current:p};return true;}return false;}
+  function onMouseDown(p) {
+    const cm = initState();
+    const { axes, region, colorbar } = state().overlays.colormap;
+    for (const [name, visible] of [["plot", region], ["bar", colorbar]]) {
+      if (!visible) continue;
+      const key = handleHit(cm[name], p);
+      if (key) {
+        cm.rectDrag = { name, key };
+        cm.suppressClick = true;
+        return true;
+      }
+    }
+    for (const [group, refs, visible] of [["cal", cm.cal, axes], ["color", cm.colorCal, colorbar]]) {
+      if (!visible) continue;
+      for (const [key, point] of Object.entries(refs)) {
+        if (!point || Math.hypot(point.x - p.x, point.y - p.y) > 11) continue;
+        cm.selectedKey = key;
+        cm.pointDrag = { group, key };
+        cm.suppressClick = true;
+        hooks.redrawCanvas();
+        return true;
+      }
+    }
+    const mode = state().mode;
+    if (mode === "cm-plot" || mode === "cm-bar") {
+      cm.drag = { kind: mode, start: p, current: p };
+      return true;
+    }
+    return false;
+  }
   function onMouseMove(p){const cm=initState();if(cm.pointDrag){const drag=cm.pointDrag,refs=drag.group==="color"?cm.colorCal:cm.cal;refs[drag.key]={x:p.x,y:p.y};if(drag.group==="cal"&&els.linkOrigin.checked&&(drag.key==="x1"||drag.key==="y1"))cm.cal[drag.key==="x1"?"y1":"x1"]={x:p.x,y:p.y};invalidate(cm);hooks.redrawCanvas();return true;}if(cm.rectDrag){applyHandle(cm[cm.rectDrag.name],cm.rectDrag.key,p);hooks.redrawCanvas();return true;}if(!cm.drag)return false;cm.drag.current=p;hooks.redrawCanvas();return true;}
   function onMouseUp(){const cm=initState();if(cm.pointDrag){cm.pointDrag=null;invalidate(cm);hooks.refreshAll();return true;}if(cm.rectDrag){cm.rectDrag=null;invalidate(cm);updateOutputReadout();hooks.refreshAll();return true;}if(!cm.drag)return false;const d=cm.drag;cm[d.kind==="cm-plot"?"plot":"bar"]=rect(d.start,d.current);cm.drag=null;invalidate(cm);updateOutputReadout();hooks.refreshAll();return true;}
   function onClick(p){const cm=initState();if(cm.suppressClick){cm.suppressClick=false;return true;}const m=state().mode;if(m==="cm-run"){run();return true;}if(m==="cm-pick-nan"){const d=displayData(),x=Math.max(0,Math.min(d.width-1,Math.floor(p.x))),y=Math.max(0,Math.min(d.height-1,Math.floor(p.y))),i=(y*d.width+x)*4;addNanColor([d.data[i],d.data[i+1],d.data[i+2]]);hooks.flashStatus("NaN color added.");return true;}const key={"cm-x1":"x1","cm-x2":"x2","cm-y1":"y1","cm-y2":"y2"}[m],colorKey={"cm-c1":"c1","cm-c2":"c2"}[m];if(colorKey){cm.colorCal[colorKey]=p;cm.selectedKey=colorKey;invalidate(cm);if(colorKey==="c1"&&!cm.colorCal.c2){state().mode="cm-c2";state().modeByTab.colormap="cm-c2";}hooks.refreshAll();return true;}if(key){const was=!!cm.cal[key];cm.cal[key]=p;if(els.linkOrigin.checked&&(key==="x1"||key==="y1"))cm.cal[key==="x1"?"y1":"x1"]={x:p.x,y:p.y};cm.selectedKey=key;invalidate(cm);if(!was){state().mode=nextMode(cm,key);state().modeByTab.colormap=state().mode;}hooks.refreshAll();return true;}return false;}
   function keydown(e) { const cm=initState(); if(state().activeTab!=="colormap" || !cm.selectedKey || e.target.matches("input, textarea")) return; const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]; if(!d) return; const refs=(cm.selectedKey==="c1"||cm.selectedKey==="c2")?cm.colorCal:cm.cal,p=refs[cm.selectedKey]; if(!p) return; const step=e.shiftKey?5:.5;p.x=Math.round((p.x+d[0]*step)*2)/2;p.y=Math.round((p.y+d[1]*step)*2)/2;if(els.linkOrigin.checked&&(cm.selectedKey==="x1"||cm.selectedKey==="y1")){const other=cm.selectedKey==="x1"?"y1":"x1";cm.cal[other]={x:p.x,y:p.y};}state().cursor={x:p.x,y:p.y};state().pointerInside=true;invalidate(cm);e.preventDefault();hooks.refreshAll(); }
   function drawZoomRect(ctx,r,color,sx,sy,k){if(!validRect(r))return;ctx.save();ctx.strokeStyle=color;ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.strokeRect((r.x-sx)*k,(r.y-sy)*k,r.w*k,r.h*k);ctx.setLineDash([]);for(const h of Object.values(handles(r))){ctx.beginPath();ctx.arc((h.x-sx)*k,(h.y-sy)*k,4,0,Math.PI*2);ctx.fillStyle="#fff";ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();}ctx.restore();}
-  function drawZoom(ctx,sx,sy,k,marker){const cm=initState();if(validRect(cm.plot)){const nx=Math.max(1,Math.round(val("nx")||1)),ny=Math.max(1,Math.round(val("ny")||1)),dx=cm.plot.w/nx,dy=cm.plot.h/ny,viewW=ctx.canvas.width/k,viewH=ctx.canvas.height/k;ctx.save();ctx.strokeStyle="rgba(255,255,255,.72)";ctx.lineWidth=.75;const xStart=Math.max(0,Math.ceil((sx-cm.plot.x)/dx)),xEnd=Math.min(nx,Math.floor((sx+viewW-cm.plot.x)/dx));for(let i=xStart;i<=xEnd;i++){const x=(cm.plot.x+i*dx-sx)*k;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,ctx.canvas.height);ctx.stroke();}const yStart=Math.max(0,Math.ceil((sy-cm.plot.y)/dy)),yEnd=Math.min(ny,Math.floor((sy+viewH-cm.plot.y)/dy));for(let i=yStart;i<=yEnd;i++){const y=(cm.plot.y+i*dy-sy)*k;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(ctx.canvas.width,y);ctx.stroke();}ctx.restore();}drawZoomRect(ctx,cm.plot,"#19a974",sx,sy,k);drawZoomRect(ctx,cm.bar,"#d68100",sx,sy,k);if(cm.drag)drawZoomRect(ctx,rect(cm.drag.start,cm.drag.current),"#fff",sx,sy,k);["y1","y2","x1","x2"].forEach(key=>{const p=cm.cal[key];if(p)marker(p,key[0]==="y"?"#1f4163":"#a25d12",null,cm.selectedKey===key);});["c1","c2"].forEach(key=>{const p=cm.colorCal[key];if(p)marker(p,"#7a3d8a",null,cm.selectedKey===key);});}
+  function drawZoomGrid(ctx, plot, sx, sy, k) {
+    if (!validRect(plot)) return;
+    const nx = Math.max(1, Math.round(val("nx") || 1));
+    const ny = Math.max(1, Math.round(val("ny") || 1));
+    const dx = plot.w / nx;
+    const dy = plot.h / ny;
+    const viewW = ctx.canvas.width / k;
+    const viewH = ctx.canvas.height / k;
+    const xStart = Math.max(0, Math.ceil((sx - plot.x) / dx));
+    const xEnd = Math.min(nx, Math.floor((sx + viewW - plot.x) / dx));
+    const yStart = Math.max(0, Math.ceil((sy - plot.y) / dy));
+    const yEnd = Math.min(ny, Math.floor((sy + viewH - plot.y) / dy));
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,.72)";
+    ctx.lineWidth = 0.75;
+    for (let i = xStart; i <= xEnd; i++) {
+      const x = (plot.x + i * dx - sx) * k;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, ctx.canvas.height);
+      ctx.stroke();
+    }
+    for (let i = yStart; i <= yEnd; i++) {
+      const y = (plot.y + i * dy - sy) * k;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(ctx.canvas.width, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawZoom(ctx, sx, sy, k, marker) {
+    const cm = initState();
+    const { axes, region, colorbar } = state().overlays.colormap;
+    if (region) {
+      drawZoomGrid(ctx, cm.plot, sx, sy, k);
+      drawZoomRect(ctx, cm.plot, "#19a974", sx, sy, k);
+    }
+    if (colorbar) drawZoomRect(ctx, cm.bar, "#d68100", sx, sy, k);
+    if (cm.drag) drawZoomRect(ctx, rect(cm.drag.start, cm.drag.current), "#fff", sx, sy, k);
+    if (axes) {
+      for (const key of AXIS_KEYS) {
+        const p = cm.cal[key];
+        const color = key[0] === "y" ? "#1f4163" : "#a25d12";
+        if (p) marker(p, color, null, cm.selectedKey === key);
+      }
+    }
+    if (colorbar) {
+      for (const [key, p] of Object.entries(cm.colorCal)) {
+        if (p) marker(p, "#7a3d8a", null, cm.selectedKey === key);
+      }
+    }
+  }
   function dataAtCursor(p) { const cm=initState(); return ready(cm) ? dataXY(p,cm) : null; }
   function selectedText() { const cm=initState(),refs=(cm.selectedKey==="c1"||cm.selectedKey==="c2")?cm.colorCal:cm.cal,p=cm.selectedKey&&refs[cm.selectedKey],labels={x1:"X₁",x2:"X₂",y1:"Y₁",y2:"Y₂",c1:"C₁",c2:"C₂"},half=v=>Math.round(v*2)/2;return p?`Selected ${labels[cm.selectedKey]} @ (${half(p.x)}, ${half(p.y)}) — use arrow keys`:""; }
   function modeComplete(mode) { const key={"cm-x1":"x1","cm-x2":"x2","cm-y1":"y1","cm-y2":"y2","cm-c1":"c1","cm-c2":"c2"}[mode],cm=initState();return !!(key&&(key[0]==="c"?cm.colorCal[key]:cm.cal[key])); }
